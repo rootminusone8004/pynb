@@ -20,6 +20,7 @@ public class KernelClient {
     private static final int CONNECT_TIMEOUT_MS = 3000;
     private static final int SHORT_READ_TIMEOUT_MS = 10000;
     private static final int COMPLETE_READ_TIMEOUT_MS = 4000;
+    private static final int PING_READ_TIMEOUT_MS = 5000;
 
     private final int port;
     private final String token;
@@ -39,6 +40,11 @@ public class KernelClient {
 
     public JSONObject info() throws IOException, JSONException {
         return request("GET", "/info", null, SHORT_READ_TIMEOUT_MS);
+    }
+
+    /** Fails quickly if the kernel does not answer. */
+    void ping() throws IOException, JSONException {
+        request("GET", "/info", null, PING_READ_TIMEOUT_MS);
     }
 
     /** Blocks until the cell finishes (or is interrupted). */

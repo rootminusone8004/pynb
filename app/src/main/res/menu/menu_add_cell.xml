@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item
+        android:id="@+id/action_add_code_below"
+        android:title="@string/add_code_below" />
+
+    <item
+        android:id="@+id/action_add_markdown_below"
+        android:title="@string/add_markdown_below" />
+
+    <item
+        android:id="@+id/action_add_code_above"
+        android:title="@string/add_code_above" />
+
+    <item
+        android:id="@+id/action_add_markdown_above"
+        android:title="@string/add_markdown_above" />
+</menu>

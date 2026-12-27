@@ -3,6 +3,7 @@ package com.rootminusone8004.pynb.view;
 import android.content.Context;
 import android.graphics.Matrix;
 import android.graphics.PointF;
+import android.graphics.drawable.Drawable;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
 import android.view.MotionEvent;
@@ -30,7 +31,10 @@ public class ZoomableImageView extends AppCompatImageView {
 
     private float minScale = 1f;
     private float maxScale = 5f;
+    /** Zoom on top of {@link #fitScale}. */
     private float saveScale = 1f;
+    /** Scale at which the whole image just fits the view. */
+    private float fitScale = 1f;
 
     private ScaleGestureDetector scaleDetector;
     private GestureDetector gestureDetector;
@@ -141,9 +145,15 @@ public class ZoomableImageView extends AppCompatImageView {
     }
 
     @Override
-    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
         fitImageToView();
+    }
+
+    @Override
+    public void setImageDrawable(@Nullable Drawable drawable) {
+        super.setImageDrawable(drawable);
+        if (matrix != null) fitImageToView(); // null while the super constructor runs
     }
 
     public void resetZoom() {
@@ -165,6 +175,7 @@ public class ZoomableImageView extends AppCompatImageView {
         float scaleY = (float) getHeight() / (float) bmHeight;
         float scale = Math.min(scaleX, scaleY);
 
+        fitScale = scale;
         matrix.setScale(scale, scale);
 
         float redundantYSpace = (float) getHeight() - (scale * (float) bmHeight);
@@ -183,26 +194,20 @@ public class ZoomableImageView extends AppCompatImageView {
         float transX = matrixValues[Matrix.MTRANS_X];
         float transY = matrixValues[Matrix.MTRANS_Y];
 
-        float fixTransX = getFixTranslation(transX, getWidth(), getDrawable().getIntrinsicWidth() * saveScale);
-        float fixTransY = getFixTranslation(transY, getHeight(), getDrawable().getIntrinsicHeight() * saveScale);
+        float fixTransX = getFixTranslation(transX, getWidth(), getDrawable().getIntrinsicWidth() * fitScale * saveScale);
+        float fixTransY = getFixTranslation(transY, getHeight(), getDrawable().getIntrinsicHeight() * fitScale * saveScale);
 
         if (fixTransX != 0 || fixTransY != 0) {
             matrix.postTranslate(fixTransX, fixTransY);
         }
     }
 
-    private float getFixTranslation(float trans, float viewSize, float contentSize) {
-        float minTrans, maxTrans;
-        if (contentSize <= viewSize) {
-            minTrans = 0;
-            maxTrans = viewSize - contentSize;
-        } else {
-            minTrans = viewSize - contentSize;
-            maxTrans = 0;
-        }
-
-        if (trans < minTrans) return -trans + minTrans;
-        if (trans > maxTrans) return -trans + maxTrans;
+    /** How far to move the content so it leaves no needless gap; centered if it is smaller than the view. */
+    static float getFixTranslation(float trans, float viewSize, float contentSize) {
+        if (contentSize <= viewSize) return (viewSize - contentSize) / 2 - trans;
+        float minTrans = viewSize - contentSize;
+        if (trans < minTrans) return minTrans - trans;
+        if (trans > 0) return -trans;
         return 0;
     }
 }

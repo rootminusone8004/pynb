@@ -4,10 +4,12 @@ import android.app.Application;
 import android.net.Uri;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.documentfile.provider.DocumentFile;
 import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.SavedStateHandle;
 
 import com.rootminusone8004.pynb.model.FolderItem;
 import com.rootminusone8004.pynb.util.RecentFoldersManager;
@@ -40,8 +42,13 @@ public class FolderBrowserViewModel extends AndroidViewModel {
     private final MutableLiveData<String> searchQuery = new MutableLiveData<>("");
     private final MutableLiveData<String> errorMessage = new MutableLiveData<>(null);
 
-    public FolderBrowserViewModel(@NonNull Application application) {
+    /** URIs of the opened folders from the root down, to come back to after the app was killed. */
+    private static final String KEY_FOLDERS = "folders";
+    private final SavedStateHandle savedState;
+
+    public FolderBrowserViewModel(@NonNull Application application, @NonNull SavedStateHandle savedState) {
         super(application);
+        this.savedState = savedState;
         this.recentFoldersManager = new RecentFoldersManager(application);
     }
 
@@ -79,6 +86,34 @@ public class FolderBrowserViewModel extends AndroidViewModel {
 
     public Uri getRootTreeUri() {
         return rootTreeUri;
+    }
+
+    /** The folder being shown, or null if none is open. */
+    @Nullable
+    public Uri getCurrentFolderUri() {
+        return dirStack.isEmpty() ? null : dirStack.get(dirStack.size() - 1).getUri();
+    }
+
+    public boolean hasFolder() {
+        return !dirStack.isEmpty();
+    }
+
+    /** Reopens the folder that was shown before the app was killed; false if there was none. */
+    public boolean restoreFolder() {
+        ArrayList<Uri> folders = savedState.get(KEY_FOLDERS);
+        if (folders == null || folders.isEmpty()) return false;
+        DocumentFile root = DocumentFile.fromTreeUri(getApplication(), folders.get(0));
+        if (root == null || !root.exists()) return false;
+        rootTreeUri = folders.get(0);
+        dirStack.clear();
+        dirStack.add(root);
+        for (Uri uri : folders.subList(1, folders.size())) {
+            DocumentFile folder = DocumentFile.fromTreeUri(getApplication(), uri);
+            if (folder == null || !folder.exists()) break;
+            dirStack.add(folder);
+        }
+        loadCurrentDirectory();
+        return true;
     }
 
     public void initRootFolder(Uri treeUri) {
@@ -159,6 +194,11 @@ public class FolderBrowserViewModel extends AndroidViewModel {
 
     private void loadCurrentDirectory() {
         if (dirStack.isEmpty()) return;
+
+        ArrayList<Uri> folders = new ArrayList<>();
+        folders.add(rootTreeUri);
+        for (DocumentFile folder : dirStack.subList(1, dirStack.size())) folders.add(folder.getUri());
+        savedState.set(KEY_FOLDERS, folders);
 
         DocumentFile currentDoc = dirStack.get(dirStack.size() - 1);
         String name = currentDoc.getName() != null ? currentDoc.getName() : "Workspace";

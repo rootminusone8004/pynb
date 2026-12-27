@@ -111,24 +111,51 @@ public class CellOutput implements Serializable {
         return "display_data".equalsIgnoreCase(outputType);
     }
 
+    /** Picture types Android can decode, best first. */
+    static final String[] IMAGE_TYPES = {"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp"};
+
+    /** How an output is shown. */
+    public enum Display { IMAGE, SVG, ERROR, TEXT, HTML, LATEX, MARKDOWN, UNSUPPORTED, NOTHING }
+
+    /** Python's default description of an object, e.g. {@code <IPython.core.display.HTML object>}. */
+    private static final java.util.regex.Pattern OBJECT_DESCRIPTION =
+            java.util.regex.Pattern.compile("\\s*<[^<>\\n]+>\\s*");
+
+    /**
+     * Picks the best format this app can show. Plain text wins over HTML and LaTeX, unless it is
+     * just an object's description.
+     */
+    public Display getDisplay() {
+        if (hasImage()) return Display.IMAGE;
+        if (isError()) return Display.ERROR;
+        if (has("image/svg+xml")) return Display.SVG;
+        String plain = getPlainText();
+        boolean hasText = plain != null && !plain.isEmpty();
+        if (hasText && (isStream() || !OBJECT_DESCRIPTION.matcher(plain).matches())) return Display.TEXT;
+        if (has("text/html")) return Display.HTML;
+        if (has("text/latex")) return Display.LATEX;
+        if (has("text/markdown")) return Display.MARKDOWN;
+        if (data != null) {
+            for (String type : data.keySet()) {
+                if (!type.equals("text/plain") && has(type)) return Display.UNSUPPORTED;
+            }
+        }
+        return hasText ? Display.TEXT : Display.NOTHING;
+    }
+
+    private boolean has(String type) {
+        String value = data != null ? data.get(type) : null;
+        return value != null && !value.trim().isEmpty();
+    }
+
     public boolean hasImage() {
-        if (data == null) return false;
-        return data.containsKey("image/png") || data.containsKey("image/jpeg") || data.containsKey("image/webp");
+        return getImageBase64() != null;
     }
 
     public String getImageBase64() {
-        if (data == null) return null;
-        if (data.containsKey("image/png")) return data.get("image/png");
-        if (data.containsKey("image/jpeg")) return data.get("image/jpeg");
-        if (data.containsKey("image/webp")) return data.get("image/webp");
-        return null;
-    }
-
-    public String getImageMimeType() {
-        if (data == null) return null;
-        if (data.containsKey("image/png")) return "image/png";
-        if (data.containsKey("image/jpeg")) return "image/jpeg";
-        if (data.containsKey("image/webp")) return "image/webp";
+        for (String type : IMAGE_TYPES) {
+            if (has(type)) return data.get(type);
+        }
         return null;
     }
 

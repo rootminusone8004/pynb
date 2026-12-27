@@ -341,6 +341,12 @@ public final class MathFormatter {
         }
     }
 
+    /** Puts {@code $$} around the LaTeX of an output that has no math delimiters of its own. */
+    public static String ensureDelimiters(String latex) {
+        return latex.contains("$") || latex.contains("\\(") || latex.contains("\\[") || latex.contains("\\begin{")
+                ? latex : "$$" + latex.trim() + "$$";
+    }
+
     /**
      * Rewrites MathJax-only constructs into syntax JLatexMath understands
      * (e.g. {@code \begin{align*}}, {@code \label}, {@code \tag}, {@code \lvert}, {@code \bm}).

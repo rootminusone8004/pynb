@@ -5,7 +5,9 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.text.Editable;
+import android.text.TextUtils;
 import android.text.TextWatcher;
+import android.text.format.DateUtils;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
@@ -30,9 +32,13 @@ import com.rootminusone8004.pynb.kernel.KernelManager;
 import com.rootminusone8004.pynb.kernel.KnownHosts;
 import com.rootminusone8004.pynb.model.Notebook;
 import com.rootminusone8004.pynb.model.NotebookCell;
+import com.rootminusone8004.pynb.util.DraftStore;
 import com.rootminusone8004.pynb.util.FileUtils;
 import com.rootminusone8004.pynb.viewmodel.NotebookViewerViewModel;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
+
+import java.util.Set;
 
 public class NotebookViewerActivity extends AppCompatActivity implements CellEditorDialog.Host {
 
@@ -43,10 +49,6 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
     private ActivityNotebookViewerBinding binding;
     private NotebookViewerViewModel viewModel;
     private NotebookAdapter adapter;
-
-    private Uri targetUri;
-    private String targetAssetPath;
-    private String notebookTitle = "Notebook";
 
     private KernelManager kernel;
     /** Cell to run once the kernel connects (-1: none). */
@@ -90,15 +92,7 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
                 }
                 Runnable next = afterSave;
                 afterSave = null;
-                viewModel.save(uri, () -> {
-                    targetUri = uri;
-                    targetAssetPath = null;
-                    notebookTitle = FileUtils.getFileName(this, uri);
-                    binding.viewerToolbar.setTitle(notebookTitle);
-                    Notebook nb = viewModel.getNotebook().getValue();
-                    if (nb != null) nb.setTitle(notebookTitle);
-                    if (next != null) next.run();
-                });
+                viewModel.saveAs(uri, FileUtils.getFileName(this, uri), next);
             });
 
     private final OnBackPressedCallback unsavedCallback = new OnBackPressedCallback(false) {
@@ -108,7 +102,10 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
                     .setTitle(R.string.unsaved_title)
                     .setMessage(R.string.unsaved_message)
                     .setPositiveButton(R.string.save, (d, w) -> save(NotebookViewerActivity.this::finish))
-                    .setNegativeButton(R.string.discard, (d, w) -> finish())
+                    .setNegativeButton(R.string.discard, (d, w) -> {
+                        viewModel.discardChanges();
+                        finish();
+                    })
                     .setNeutralButton(R.string.cancel, null)
                     .show();
         }
@@ -134,29 +131,48 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
         kernel = KernelManager.get(this);
         kernel.tryReattach();
 
-        parseIntent();
+        if (!viewModel.hasTarget()) parseIntent();
+        binding.viewerToolbar.setTitle(viewModel.getTargetTitle());
         setupRecyclerView();
         setupSearch();
         observeViewModel();
 
-        if (targetUri == null && targetAssetPath == null) {
+        if (viewModel.getTargetUri() == null && viewModel.getTargetAssetPath() == null) {
             Toast.makeText(this, "No notebook file specified", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
 
-        if (savedInstanceState == null) {
-            viewModel.loadNotebook(targetUri, targetAssetPath, notebookTitle);
-        } else if (viewModel.getNotebook().getValue() != null) {
-            binding.rvNotebook.setVisibility(View.VISIBLE);
-            binding.layoutLoading.setVisibility(View.GONE);
-            binding.layoutError.setVisibility(View.GONE);
-        }
+        // Also needed when the activity is restored after Android ended the app in the background.
+        viewModel.loadIfNeeded();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        // Android may end the app any time from here on.
+        viewModel.saveDraftNow();
+    }
+
+    /** The notebook file was changed by another app since the draft was made. */
+    private void showDraftConflict(DraftStore.Draft draft) {
+        String date = DateUtils.formatDateTime(this, draft.savedAt,
+                DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME);
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.draft_conflict_title)
+                .setMessage(getString(R.string.draft_conflict_message, date))
+                .setPositiveButton(R.string.draft_conflict_restore, (d, w) -> viewModel.resolveDraftConflict(true))
+                .setNegativeButton(R.string.draft_conflict_delete, (d, w) -> viewModel.resolveDraftConflict(false))
+                .setCancelable(false)
+                .show();
     }
 
     private void parseIntent() {
         Intent intent = getIntent();
         if (intent == null) return;
+        Uri targetUri = null;
+        String targetAssetPath = null;
+        String notebookTitle = "Notebook";
 
         if (Intent.ACTION_VIEW.equals(intent.getAction()) || Intent.ACTION_EDIT.equals(intent.getAction())) {
             targetUri = intent.getData();
@@ -178,9 +194,7 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
             }
         }
 
-        if (notebookTitle != null) {
-            binding.viewerToolbar.setTitle(notebookTitle);
-        }
+        viewModel.setTarget(targetUri, targetAssetPath, notebookTitle);
     }
 
     private void setupRecyclerView() {
@@ -188,7 +202,11 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
             ImageViewerDialog dialog = new ImageViewerDialog(this, bitmap, title);
             dialog.show();
         });
+        adapter.setRemoteImagesAllowed(viewModel.isRemoteImagesAllowed());
+        adapter.setOnLoadRemoteImagesListener(this::askToLoadRemoteImages);
         adapter.setOnEditCellListener(this::editCell);
+        adapter.setOnAddCellListener(this::addCell);
+        adapter.setOnDeleteCellListener(this::deleteCell);
         adapter.setOnRunCellListener(new NotebookAdapter.OnRunCellListener() {
             @Override
             public void onRunCell(int cellIndex) {
@@ -291,7 +309,7 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
                 binding.layoutError.setVisibility(View.VISIBLE);
                 binding.tvErrorMessage.setText(getString(R.string.error_reading_notebook, error));
                 binding.btnRetry.setOnClickListener(v ->
-                        viewModel.loadNotebook(targetUri, targetAssetPath, notebookTitle));
+                        viewModel.loadNotebook());
             } else {
                 binding.layoutError.setVisibility(View.GONE);
             }
@@ -325,6 +343,10 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
         viewModel.getDirty().observe(this, isDirty -> {
             unsavedCallback.setEnabled(Boolean.TRUE.equals(isDirty));
             updateSubtitle();
+        });
+
+        viewModel.getDraftConflict().observe(this, draft -> {
+            if (draft != null) showDraftConflict(draft);
         });
 
         viewModel.getMessage().observe(this, msg -> {
@@ -388,6 +410,54 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
         if (getSupportFragmentManager().findFragmentByTag("cell_editor") == null) {
             CellEditorDialog.newInstance(cellIndex).show(getSupportFragmentManager(), "cell_editor");
         }
+    }
+
+    /** Opens the editor for a new cell; it is added at {@code cellIndex} once the edit is applied. */
+    private void addCell(int cellIndex, boolean code) {
+        if (getSupportFragmentManager().findFragmentByTag("cell_editor") == null) {
+            CellEditorDialog.newCellInstance(cellIndex, code).show(getSupportFragmentManager(), "cell_editor");
+        }
+    }
+
+    private void askToLoadRemoteImages(Set<String> hosts) {
+        new MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.remote_images_title)
+                .setMessage(getString(R.string.remote_images_message, TextUtils.join("\n", hosts)))
+                .setPositiveButton(R.string.remote_images_load, (d, w) -> {
+                    viewModel.allowRemoteImages();
+                    adapter.setRemoteImagesAllowed(true);
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /** Deletes a cell right away and offers to undo it. */
+    private void deleteCell(int cellIndex) {
+        Notebook nb = viewModel.getNotebook().getValue();
+        if (nb == null || cellIndex < 0 || cellIndex >= nb.getCells().size()) return;
+        if (nb.getCells().get(cellIndex).getRunState() != NotebookCell.RunState.IDLE) {
+            Toast.makeText(this, "Wait for the cell to finish running", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        NotebookCell removed = viewModel.deleteCell(cellIndex);
+        if (removed == null) return;
+        if (pendingRunCell == cellIndex) {
+            pendingRunCell = -1;
+        } else if (pendingRunCell > cellIndex) {
+            pendingRunCell--;
+        }
+        Snackbar.make(binding.getRoot(), R.string.cell_deleted, Snackbar.LENGTH_LONG)
+                .setAction(R.string.undo, v -> {
+                    int restoredAt = viewModel.restoreCell(cellIndex, removed);
+                    if (restoredAt >= 0) onCellInserted(restoredAt);
+                })
+                .show();
+    }
+
+    @Override
+    public void onCellInserted(int cellIndex) {
+        if (pendingRunCell >= cellIndex) pendingRunCell++;
+        scrollToCell(cellIndex);
     }
 
     @Override
@@ -464,7 +534,7 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
 
     private void save(Runnable onSuccess) {
         if (canOverwrite()) {
-            viewModel.save(targetUri, onSuccess);
+            viewModel.save(viewModel.getTargetUri(), onSuccess);
         } else {
             Toast.makeText(this, R.string.save_read_only, Toast.LENGTH_SHORT).show();
             saveAs(onSuccess);
@@ -473,13 +543,15 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
 
     private void saveAs(Runnable onSuccess) {
         afterSave = onSuccess;
-        String name = notebookTitle != null ? notebookTitle : "notebook.ipynb";
+        String title = viewModel.getTargetTitle();
+        String name = title != null ? title : "notebook.ipynb";
         if (!name.toLowerCase().endsWith(".ipynb")) name = name + ".ipynb";
         saveAsLauncher.launch(name);
     }
 
     private boolean canOverwrite() {
-        if (targetAssetPath != null || targetUri == null) return false;
+        Uri targetUri = viewModel.getTargetUri();
+        if (viewModel.getTargetAssetPath() != null || targetUri == null) return false;
         if (!"content".equals(targetUri.getScheme())) return false;
         try {
             DocumentFile doc = DocumentFile.fromSingleUri(this, targetUri);
@@ -527,7 +599,7 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
                 ? "Reconnect / change kernel…" : "Connect to Python…");
         menu.findItem(R.id.action_kernel_interrupt).setVisible(connected);
         menu.findItem(R.id.action_kernel_restart).setVisible(connected);
-        menu.findItem(R.id.action_kernel_disconnect).setVisible(connected || state.status == KernelState.Status.CONNECTING);
+        menu.findItem(R.id.action_kernel_stop).setVisible(kernel.canStopKernel());
         MenuItem lineNumbersItem = menu.findItem(R.id.action_toggle_line_numbers);
         if (lineNumbersItem != null) {
             Boolean show = viewModel.getShowLineNumbers().getValue();
@@ -564,9 +636,10 @@ public class NotebookViewerActivity extends AppCompatActivity implements CellEdi
             kernel.restart(() -> runOnUiThread(() ->
                     Toast.makeText(this, R.string.kernel_restarted, Toast.LENGTH_SHORT).show()));
             return true;
-        } else if (id == R.id.action_kernel_disconnect) {
+        } else if (id == R.id.action_kernel_stop) {
             viewModel.interrupt();
-            kernel.disconnect();
+            kernel.stopKernel(message ->
+                    Toast.makeText(getApplicationContext(), message, Toast.LENGTH_LONG).show());
             return true;
         } else if (id == R.id.action_search) {
             toggleSearchBar();

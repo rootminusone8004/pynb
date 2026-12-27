@@ -108,6 +108,35 @@ public class NotebookCell implements Serializable {
         this.rawJson = rawJson;
     }
 
+    /**
+     * Base64 data of a picture pasted into this cell, or null if there is none that can be shown.
+     *
+     * @param name the part after {@code attachment:} in the Markdown source
+     */
+    public String getAttachedImage(String name) {
+        org.json.JSONObject attachments = rawJson != null ? rawJson.optJSONObject("attachments") : null;
+        if (attachments == null) return null;
+        org.json.JSONObject bundle = attachments.optJSONObject(name);
+        if (bundle == null) {
+            try { // Markdown writes spaces and the like as %20
+                bundle = attachments.optJSONObject(java.net.URLDecoder.decode(name.replace("+", "%2B"), "UTF-8"));
+            } catch (java.io.UnsupportedEncodingException | IllegalArgumentException ignored) {
+            }
+        }
+        if (bundle == null) return null;
+        for (String mime : CellOutput.IMAGE_TYPES) {
+            Object value = bundle.opt(mime);
+            if (value instanceof String) return (String) value;
+            if (value instanceof org.json.JSONArray) {
+                StringBuilder sb = new StringBuilder();
+                org.json.JSONArray lines = (org.json.JSONArray) value;
+                for (int i = 0; i < lines.length(); i++) sb.append(lines.optString(i));
+                return sb.toString();
+            }
+        }
+        return null;
+    }
+
     public boolean isModified() {
         return modified;
     }

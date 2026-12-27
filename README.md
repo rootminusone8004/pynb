@@ -2,7 +2,7 @@
 
 ![License: MIT](https://img.shields.io/badge/License-MIT-800000.svg)
 &nbsp;&nbsp;
-[![release: 1.4.2](https://img.shields.io/badge/release-1.4.2-blue.svg)](https://github.com/rootminusone8004/pynb/releases)
+[![release: 1.5.0](https://img.shields.io/badge/release-1.5.0-blue.svg)](https://github.com/rootminusone8004/pynb/releases)
 &nbsp;&nbsp;
 [![Build & Release](https://github.com/rootminusone8004/pynb/actions/workflows/release.yml/badge.svg?branch=master)](https://github.com/rootminusone8004/pynb/actions/workflows/release.yml)
 
@@ -14,14 +14,14 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 
 ## 🎯 What is it?
 
-**pynb** is a pure Java Android application for working with Jupyter notebooks on your phone. It renders notebooks with native Android views instead of a heavy WebView, so even long notebooks scroll smoothly. Some of its core features include:
+**pynb** is a pure Java Android application for working with Jupyter notebooks on your phone. It renders notebooks with native Android views instead of one heavy web page, so even long notebooks scroll smoothly. Some of its core features include:
 
 - **Native Notebook Rendering** for Markdown, code, outputs, plots and tracebacks.
 - **Math & Diagrams** with LaTeX formulas and Mermaid diagrams in Markdown cells.
-- **Cell Editing** with Python highlighting, auto-indent and a coding key bar.
+- **Create & Edit Notebooks**: add, edit and delete cells, with Python highlighting, auto-indent and a coding key bar.
 - **Run Python Cells** in a Termux `.venv` on your phone, or on your own server (AWS EC2, VPS…) over SSH.
 - **Code Suggestions & Parameter Hints** from your live Python session.
-- **Save Back to `.ipynb`** while keeping Jupyter's file format.
+- **Save Back to `.ipynb`** while keeping Jupyter's file format, with automatic drafts of unsaved changes.
 - **Folder Workspace** browsing with breadcrumbs, search and recent folders.
 - **Private by Design**: no ads, no analytics, no tracking.
 
@@ -40,16 +40,16 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 
 - 📖 **Native Notebook Reader**:
 
-  - **Smooth Scrolling**: Every cell is a recycled native view (no WebView), so notebooks with hundreds of cells scroll at 60/120 FPS.
+  - **Smooth Scrolling**: Cells are recycled native views, so notebooks with hundreds of cells scroll at 60/120 FPS.
   - **Background Parsing**: Notebooks are parsed off the UI thread; large files open without freezing.
   - **Python Syntax Highlighting** with optional line numbers, and collapsible long code cells.
-  - **Output Support**: `stdout` / `stderr` streams with ANSI colors, results (`text/plain`), colorized tracebacks, and PNG / JPEG figures from Matplotlib, Seaborn and friends.
+  - **Output Support**: `stdout` / `stderr` streams with ANSI colors, results (`text/plain`), colorized tracebacks, PNG / JPEG / SVG figures from Matplotlib, Seaborn and friends, and LaTeX, Markdown and static HTML. Outputs that need scripts, such as interactive Plotly charts, show a hint instead.
   - **Fullscreen Image Viewer**: Tap a figure to pinch-zoom, pan and share it.
   - **Outline & Search**: Jump to any Markdown heading from the outline sheet, and search across all cells.
 
 - 📝 **Markdown, Math & Diagrams**:
 
-  - **Native Markdown** (via Markwon): headings, lists, tables, block quotes, code blocks, images and inline HTML.
+  - **Native Markdown** (via Markwon): headings, lists, tables, block quotes, code blocks, inline HTML and images, including pictures pasted in Jupyter. Web pictures load only after you allow them.
   - **LaTeX Math**: Inline `$...$` and display `$$...$$`, `\[...\]` and `\begin{align}` equations, scaled to fit the screen.
   - **Mermaid Diagrams**: ` ```mermaid ` blocks render as flowcharts, sequence, class, state, Gantt and pie diagrams. Rendering is fully offline, follows the light/dark theme, and diagrams open in the zoomable viewer.
   - **Source / Rendered Toggle** and one-tap copy on every cell.
@@ -57,7 +57,8 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 - ✏️ **Cell Editor**:
 
   - Full-screen editor for code and Markdown cells.
-  - **Python highlighting** and **auto-indent** (a new line keeps the indentation and adds a level after `:`).
+  - **Add cells** (code or Markdown) anywhere in a notebook, **delete** them (with undo), and **create new blank notebooks**.
+  - **Python highlighting** and **auto-indent** (a new line keeps the indentation and adds a level after `:`), **auto-closing** brackets and quotes, and highlighted `{}` expressions in f-strings.
   - **Key bar** with indent / unindent and the symbols that are awkward on phone keyboards (`:`, brackets, quotes, `#`, `_`, operators…).
   - **Apply and run** to edit and execute a code cell in one step.
 
@@ -66,9 +67,9 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
   - **On your phone with Termux**: Connect to a Python `.venv` in [Termux](https://termux.dev) and run cells there.
   - **On a remote server over SSH**: Connect to a `.venv` on AWS EC2, a VPS or any Linux / macOS machine with a private key (`.pem`, ed25519, RSA, ECDSA, with passphrase) or a password.
     - The kernel listens only on the server's localhost and is reached through the SSH tunnel; only port 22 needs to be open.
-    - It keeps running if the connection drops, and pynb reconnects to it with your variables intact.
+    - It keeps running if the connection drops, and pynb reconnects to it with your variables intact, also when you just tap ▶.
     - Saved servers, encrypted credentials (Android Keystore) and host-key verification with a warning if a key changes.
-  - **Jupyter-like Sessions**: Variables persist between cells; **Run All**, **Interrupt** and **Restart** are in the menu.
+  - **Jupyter-like Sessions**: Variables persist between cells; **Run All**, **Interrupt**, **Restart** and **Stop Python Kernel** are in the menu.
   - **Supported**: printed output, the value of the last line, `display()`, rich `_repr_*_` objects, Matplotlib figures, tracebacks, `!shell` commands, `%pip`, `%cd`, `%pwd`, `%time`, `%%bash` and `%%writefile`.
 
 - 💡 **Code Suggestions & Parameter Hints**:
@@ -81,6 +82,7 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 
   - **Save** writes edits and new outputs into the notebook; only changed cells are rewritten, and the file keeps Jupyter's own formatting.
   - **Save As…** for read-only files and the built-in samples.
+  - **Automatic drafts**: unsaved changes are kept privately on the phone and restored when you open the notebook again, even if Android ended the app.
 
 - 📁 **Folder Workspace Explorer**:
 
@@ -94,11 +96,12 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 
 | Permission                                   | Why it is needed                                                                       |
 | :------------------------------------------- | :------------------------------------------------------------------------------------- |
-| `INTERNET`                                   | Only for SSH connections to servers **you** add. Nothing else connects to the network. |
+| `INTERNET`                                   | For SSH connections to servers **you** add, and for web pictures in a notebook, only after you allow them. |
 | `com.termux.permission.RUN_COMMAND`          | To start Python in Termux when you connect to a Termux `.venv`.                        |
 | Storage Access Framework (no storage permission) | Opening and saving the notebooks and folders you pick.                           |
 
 - **No ads, no analytics, no telemetry**, no accounts and no cloud sync.
+- Drafts of unsaved changes stay in the app's private storage and are not part of Android backups.
 - SSH keys and passwords never leave the device unencrypted: they are encrypted with a key held in the **Android Keystore**.
 
 ---
@@ -111,6 +114,7 @@ pynb is a fast, native **Jupyter Notebook (`.ipynb`)** reader, editor and runner
 | **UI Framework**       | Android ViewBinding, Material Components 3, RecyclerView                           |
 | **Markdown & Math**    | Markwon 4.6 (CommonMark, tables, HTML) with JLatexMath                             |
 | **Diagrams**           | Mermaid 11 (bundled, offline) in a sandboxed WebView                               |
+| **HTML & SVG outputs** | WebView with scripts, network and file access disabled                             |
 | **Python Kernel**      | Standard-library Python bridge (`assets/kernel/pynb_kernel.py`) over a token-protected localhost HTTP API |
 | **SSH**                | JSch (mwiede fork) with BouncyCastle                                               |
 | **Min / Target SDK**   | API 24 (Android 7.0) / API 34 (Android 14)                                         |

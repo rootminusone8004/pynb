@@ -1,0 +1,7 @@
+Added
+  - New notebooks: Create a blank .ipynb file from the home screen or a folder.
+  - Add and delete cells: Use + and the trash button on any cell. Deleting can be undone.
+  - Automatic drafts: Unsaved changes come back even if Android closes the app.
+  - Stop Python Kernel: End Python with one tap, including kernels left behind in Termux.
+  - More outputs: SVG, LaTeX, Markdown and static HTML outputs, and pictures pasted into cells.
+...

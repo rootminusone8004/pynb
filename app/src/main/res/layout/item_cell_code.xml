@@ -50,6 +50,16 @@
                 tools:text="#1" />
 
             <ImageButton
+                android:id="@+id/btnAddCell"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/add_cell"
+                android:src="@drawable/ic_add"
+                app:tint="@color/text_muted_light" />
+
+            <ImageButton
                 android:id="@+id/btnEditCode"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
@@ -86,6 +96,16 @@
                 android:background="?attr/selectableItemBackgroundBorderless"
                 android:contentDescription="@string/copy_code"
                 android:src="@drawable/ic_copy"
+                app:tint="@color/text_muted_light" />
+
+            <ImageButton
+                android:id="@+id/btnDeleteCell"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete_cell"
+                android:src="@drawable/ic_delete"
                 app:tint="@color/text_muted_light" />
 
         </LinearLayout>

@@ -48,6 +48,16 @@
                 tools:text="#2" />
 
             <ImageButton
+                android:id="@+id/btnAddCell"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginEnd="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/add_cell"
+                android:src="@drawable/ic_add"
+                app:tint="@color/text_muted_light" />
+
+            <ImageButton
                 android:id="@+id/btnEditMarkdown"
                 android:layout_width="28dp"
                 android:layout_height="28dp"
@@ -79,6 +89,16 @@
                 android:src="@drawable/ic_copy"
                 app:tint="@color/text_muted_light" />
 
+            <ImageButton
+                android:id="@+id/btnDeleteCell"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="4dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/delete_cell"
+                android:src="@drawable/ic_delete"
+                app:tint="@color/text_muted_light" />
+
         </LinearLayout>
 
         <!-- Rendered Markdown. Cells with ```mermaid blocks hide tvMarkdownRendered and
@@ -99,6 +119,27 @@
                 tools:text="## 1. Introduction\nThis is a sample markdown description." />
 
         </LinearLayout>
+
+        <!-- Names pictures that can't be shown, e.g. of files next to the notebook -->
+        <TextView
+            android:id="@+id/tvHiddenPictures"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="@color/text_muted_light"
+            android:textSize="12sp"
+            android:textStyle="italic"
+            android:visibility="gone" />
+
+        <!-- Shown when the cell has pictures on web servers that were not loaded -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnLoadRemoteImages"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/remote_images_button"
+            android:textSize="12sp"
+            android:visibility="gone" />
 
         <!-- Raw Markdown Source View (hidden by default) -->
         <TextView

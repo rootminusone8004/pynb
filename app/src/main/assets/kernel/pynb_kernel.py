@@ -44,6 +44,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 KERNEL_VERSION = 2
 IDLE_TIMEOUT_SECONDS = 4 * 60 * 60
+SHUTDOWN_GRACE_SECONDS = 3
 
 os.environ.setdefault("MPLBACKEND", "Agg")
 warnings.filterwarnings("ignore", message=".*non-interactive.*")
@@ -756,8 +757,12 @@ def make_handler(kernel, token):
                 self._send(200, {"status": "ok"})
             elif self.path == "/shutdown":
                 self._send(200, {"status": "ok"})
-                kernel.interrupt()
+                # Exit even if the cell ignores the interrupt or left threads running.
+                force = threading.Timer(SHUTDOWN_GRACE_SECONDS, os._exit, (0,))
+                force.daemon = True
+                force.start()
                 kernel.tasks.put(None)
+                kernel.interrupt()
             else:
                 self._send(404, {"error": "not found"})
 

@@ -3,6 +3,12 @@
     xmlns:app="http://schemas.android.com/apk/res-auto">
 
     <item
+        android:id="@+id/action_new_notebook"
+        android:icon="@drawable/ic_add"
+        android:title="@string/new_notebook"
+        app:showAsAction="ifRoom" />
+
+    <item
         android:id="@+id/action_refresh_folder"
         android:icon="@drawable/ic_refresh"
         android:title="Refresh"

@@ -5,6 +5,7 @@ import android.text.SpannableStringBuilder;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -41,13 +42,6 @@ public class PythonSyntaxHighlighter {
             "\\b(0[xX][0-9a-fA-F]+|0[bB][01]+|\\d+(\\.\\d+)?([eE][+-]?\\d+)?)\\b"
     );
 
-    // Multi-line and single-line strings
-    private static final Pattern PATTERN_STRINGS = Pattern.compile(
-            "(\"\"\"[\\s\\S]*?\"\"\"|'''[\\s\\S]*?'''|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*')"
-    );
-
-    private static final Pattern PATTERN_COMMENTS = Pattern.compile("(?m)#.*$");
-
     public static CharSequence highlight(String code, boolean isDarkTheme) {
         if (code == null || code.isEmpty()) {
             return "";
@@ -65,34 +59,38 @@ public class PythonSyntaxHighlighter {
         int colorComment = isDarkTheme ? 0xFF7F848E : 0xFFA0A1A7;
         int colorDecorator = isDarkTheme ? 0xFFE5C07B : 0xFFC18401;
 
+        // Match words only in real code, which includes the {} expressions of f-strings
+        List<PythonScanner.Token> tokens = PythonScanner.scan(code);
+        String plainCode = PythonScanner.maskTokens(code, tokens);
+
         // 1. Numbers
-        Matcher mNum = PATTERN_NUMBERS.matcher(code);
+        Matcher mNum = PATTERN_NUMBERS.matcher(plainCode);
         while (mNum.find()) {
             ssb.setSpan(new ForegroundColorSpan(colorNumber), mNum.start(), mNum.end(), 0);
         }
 
         // 2. Built-ins
-        Matcher mBuiltins = PATTERN_BUILTINS.matcher(code);
+        Matcher mBuiltins = PATTERN_BUILTINS.matcher(plainCode);
         while (mBuiltins.find()) {
             ssb.setSpan(new ForegroundColorSpan(colorBuiltin), mBuiltins.start(), mBuiltins.end(), 0);
         }
 
         // 3. Constants
-        Matcher mConst = PATTERN_CONSTANTS.matcher(code);
+        Matcher mConst = PATTERN_CONSTANTS.matcher(plainCode);
         while (mConst.find()) {
             ssb.setSpan(new ForegroundColorSpan(colorConstant), mConst.start(), mConst.end(), 0);
             ssb.setSpan(new StyleSpan(Typeface.BOLD), mConst.start(), mConst.end(), 0);
         }
 
         // 4. Keywords
-        Matcher mKeywords = PATTERN_KEYWORDS.matcher(code);
+        Matcher mKeywords = PATTERN_KEYWORDS.matcher(plainCode);
         while (mKeywords.find()) {
             ssb.setSpan(new ForegroundColorSpan(colorKeyword), mKeywords.start(), mKeywords.end(), 0);
             ssb.setSpan(new StyleSpan(Typeface.BOLD), mKeywords.start(), mKeywords.end(), 0);
         }
 
         // 5. Def / Class function names
-        Matcher mDefClass = PATTERN_DEF_CLASS.matcher(code);
+        Matcher mDefClass = PATTERN_DEF_CLASS.matcher(plainCode);
         while (mDefClass.find()) {
             int nameStart = mDefClass.start(2);
             int nameEnd = mDefClass.end(2);
@@ -101,22 +99,19 @@ public class PythonSyntaxHighlighter {
         }
 
         // 6. Decorators
-        Matcher mDeco = PATTERN_DECORATOR.matcher(code);
+        Matcher mDeco = PATTERN_DECORATOR.matcher(plainCode);
         while (mDeco.find()) {
             ssb.setSpan(new ForegroundColorSpan(colorDecorator), mDeco.start(), mDeco.end(), 0);
         }
 
-        // 7. Strings (overlaying on top of keywords)
-        Matcher mStr = PATTERN_STRINGS.matcher(code);
-        while (mStr.find()) {
-            ssb.setSpan(new ForegroundColorSpan(colorString), mStr.start(), mStr.end(), 0);
-        }
-
-        // 8. Comments (highest priority, overrides strings and keywords)
-        Matcher mComments = PATTERN_COMMENTS.matcher(code);
-        while (mComments.find()) {
-            ssb.setSpan(new ForegroundColorSpan(colorComment), mComments.start(), mComments.end(), 0);
-            ssb.setSpan(new StyleSpan(Typeface.ITALIC), mComments.start(), mComments.end(), 0);
+        // 7. Strings, comments, and the braces around f-string expressions
+        for (PythonScanner.Token token : tokens) {
+            int color = token.kind == PythonScanner.Kind.STRING ? colorString
+                    : token.kind == PythonScanner.Kind.COMMENT ? colorComment : colorConstant;
+            ssb.setSpan(new ForegroundColorSpan(color), token.start, token.end, 0);
+            if (token.kind == PythonScanner.Kind.COMMENT) {
+                ssb.setSpan(new StyleSpan(Typeface.ITALIC), token.start, token.end, 0);
+            }
         }
 
         return ssb;

@@ -7,7 +7,7 @@
 - **Target Platform:** Android 7.0+ (API 24 to 34)
 
 ## Build Environment
-- **Java Development Kit (JDK):** OpenJDK 21 (the code targets Java 17; releases must be built with JDK 21, see below)
+- **Java Development Kit (JDK):** OpenJDK 21 (the code targets Java 17; releases must be built with JDK 21, see below). Gradle 8.12 does not run on JDK 25.
 - **Gradle Version:** 8.12
 - **Android Gradle Plugin (AGP):** 8.7.3
 - **Android Studio / IntelliJ IDEA:** 2024.1+
@@ -63,7 +63,7 @@ All dependencies come from Maven Central or Google's Maven repository.
    - *Ubuntu / Debian*: `sudo apt install openjdk-21-jdk`
    - *macOS*: `brew install openjdk@21`
 
-3. **Android SDK**: Platform API 34 and Build-Tools 34.0.0 (installed by Android Studio, or with `sdkmanager "platforms;android-34" "build-tools;34.0.0"`). Point to it with `ANDROID_HOME` or a `local.properties` file (`sdk.dir=/path/to/sdk`).
+3. **Android SDK**: Platform API 34 and Build-Tools 34.0.0 (installed by Android Studio, or with `sdkmanager "platforms;android-34" "build-tools;34.0.0"`). Point to it with `ANDROID_HOME` or a `local.properties` file (`sdk.dir=/path/to/sdk`). If the SDK folder is not writable, Gradle can't download missing packages, so install both beforehand.
 
 4. **Clone the Repository**:
    ```bash
@@ -129,7 +129,7 @@ pynb is built to meet F-Droid's inclusion policy:
 - **No dependency metadata blob**: `dependenciesInfo { includeInApk = false; includeInBundle = false }`.
 - **Store listing** lives in `fastlane/metadata/android/en-US/` (title, short and full description, icon, feature graphic, screenshots, and per-release changelogs named `<versionCode>.txt`).
 - **Versioning**: `versionCode = major * 10000 + minor * 100 + patch` (e.g. `1.3.0` → `10300`). Releases are tagged `vX.Y.Z`.
-- **Network use**: the `INTERNET` permission is used only for SSH connections to servers the user adds; there are no other network requests, so no anti-features apply.
+- **Network use**: the `INTERNET` permission is used for SSH connections to servers the user adds, and for pictures linked in a notebook's Markdown after the user allows them for that notebook. There are no other network requests.
 
 ---
 
@@ -140,11 +140,11 @@ The version comes from `CHANGELOG.md`. A git pre-commit hook (`.githooks/pre-com
 1. Takes the newest `## [X.Y.Z]` heading of `CHANGELOG.md` (an `## [Unreleased]` section is ignored).
 2. Writes `versionCode` / `versionName` into `app/build.gradle`.
 3. Sets the **release** badge in `README.md` to the same version (only that line is staged, so other README edits you haven't staged stay out of the commit).
-4. Writes that release's notes to `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`.
+4. Writes that release's notes to `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt`. Stores allow 500 characters, so only the first entries fit: put the most important ones first and keep them short.
 
 **Releases are published only from version tags.** On pushes to `master` / `tmp` and on pull requests, CI only checks the version files (`update_version.py --check`), runs the unit tests and does a release build. To publish a release:
 
-1. Add a `## [X.Y.Z] - YYYY-MM-DD` section to `CHANGELOG.md` and commit (the hook bumps the version, README badge and Fastlane changelog).
+1. Rename `## [Unreleased]` in `CHANGELOG.md` to `## [X.Y.Z] - YYYY-MM-DD` (or add that section) and commit (the hook bumps the version, README badge and Fastlane changelog).
 2. Tag that commit and push the tag:
    ```bash
    git tag vX.Y.Z

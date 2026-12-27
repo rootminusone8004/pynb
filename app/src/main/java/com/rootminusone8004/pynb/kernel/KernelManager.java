@@ -6,6 +6,8 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
 
@@ -15,6 +17,9 @@ import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import com.rootminusone8004.pynb.R;
+
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -22,10 +27,15 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.function.Consumer;
 
 /**
  * App-wide connection to a Python kernel (assets/kernel/pynb_kernel.py) running with the
@@ -68,9 +78,11 @@ public final class KernelManager {
     private static final String PREF_SSH_PROFILE = "ssh_profile";
     private static final String PREF_SSH_REMOTE_PORT = "ssh_remote_port";
     private static final String PREF_SSH_SESSION = "ssh_session";
+    private static final String PREF_SSH_ENVIRONMENT = "ssh_environment"; // .venv and working directory
     private static final String BACKEND_SSH = "ssh";
 
     private static final long START_TIMEOUT_MS = 30000;
+    private static final long STOP_TIMEOUT_MS = 10000;
 
     private static volatile KernelManager instance;
 
@@ -82,6 +94,9 @@ public final class KernelManager {
     private volatile KernelClient client;
     private volatile String session;
     private volatile String processFailure;
+    /** Id and output of the running {@link TermuxStopScript}. */
+    private volatile String stopSession;
+    private volatile CompletableFuture<String> stopOutput;
 
     private final SshProfileStore sshProfiles;
     private final KnownHosts knownHosts;
@@ -193,6 +208,9 @@ public final class KernelManager {
                 state.postValue(new KernelState(
                         info.optBoolean("busy") ? KernelState.Status.BUSY : KernelState.Status.IDLE,
                         null, info.optString("python_version"), getSavedVenvPath()));
+            } catch (SocketTimeoutException e) {
+                // Still running but too busy to answer. Keep the session, so it can be stopped later.
+                Log.w(TAG, "Kernel did not answer", e);
             } catch (Exception e) {
                 prefs.edit().remove(PREF_PORT).remove(PREF_TOKEN).apply();
             }
@@ -201,37 +219,101 @@ public final class KernelManager {
 
     private void reattachSsh() {
         SshProfile profile = sshProfiles.find(prefs.getString(PREF_SSH_PROFILE, null));
-        int remotePort = prefs.getInt(PREF_SSH_REMOTE_PORT, 0);
-        String token = prefs.getString(PREF_TOKEN, null);
-        String sid = prefs.getString(PREF_SSH_SESSION, null);
-        if (profile == null || remotePort <= 0 || token == null || sid == null) {
+        if (profile == null || !hasSavedSshSession(profile)) {
             return;
         }
         controlExecutor.execute(() -> {
-            if (client != null) return;
-            SshConnection conn = null;
+            if (client != null || !hasSavedSshSession(profile)) return;
             try {
-                conn = SshConnection.open(profile, sshProfiles, knownHosts);
-                KernelClient candidate = new KernelClient(conn.forward(remotePort), token);
-                JSONObject info = candidate.info();
-                ssh = conn;
-                sshRemotePort = remotePort;
-                sshSession = sid;
-                client = candidate;
-                state.postValue(new KernelState(
-                        info.optBoolean("busy") ? KernelState.Status.BUSY : KernelState.Status.IDLE,
-                        null, info.optString("python_version"), profile.venv, profile.id(), null));
-            } catch (KnownHosts.UnverifiedHostException | IOException e) {
-                // Offline, or the kernel is gone. Stay quiet; a server-side kernel idles out by itself.
-                if (conn != null) {
-                    conn.close();
-                    clearSession(); // SSH worked, so the kernel itself is gone
-                }
+                JSONObject info = attachSavedSsh(profile);
+                if (info != null) postSshState(profile, info);
             } catch (Exception e) {
-                if (conn != null) conn.close();
-                clearSession();
+                // Offline or not reachable right now. Stay quiet and keep the session for later.
+                Log.i(TAG, "SSH kernel not reattached: " + e.getMessage());
             }
         });
+    }
+
+    private boolean hasSavedSshSession(SshProfile profile) {
+        return profile.id().equals(prefs.getString(PREF_SSH_PROFILE, null))
+                && prefs.getInt(PREF_SSH_REMOTE_PORT, 0) > 0
+                && prefs.getString(PREF_TOKEN, null) != null
+                && prefs.getString(PREF_SSH_SESSION, null) != null;
+    }
+
+    private static String environmentOf(SshProfile profile) {
+        return profile.venv + "\n" + profile.workDir;
+    }
+
+    private void postSshState(SshProfile profile, JSONObject info) {
+        state.postValue(new KernelState(
+                info.optBoolean("busy") ? KernelState.Status.BUSY : KernelState.Status.IDLE,
+                null, info.optString("python_version"), profile.venv, profile.id(), null));
+    }
+
+    /**
+     * Connects to the kernel of the saved session on {@code profile}'s server.
+     *
+     * @return the kernel's info, or null if it is gone (the saved session is then forgotten)
+     * @throws Exception if the server or the kernel can't be reached now; the session is kept
+     */
+    @Nullable
+    private JSONObject attachSavedSsh(SshProfile profile) throws Exception {
+        int remotePort = prefs.getInt(PREF_SSH_REMOTE_PORT, 0);
+        String sid = prefs.getString(PREF_SSH_SESSION, null);
+        SshConnection conn = SshConnection.open(profile, sshProfiles, knownHosts);
+        try {
+            KernelClient candidate = new KernelClient(conn.forward(remotePort), prefs.getString(PREF_TOKEN, null));
+            JSONObject info = candidate.info();
+            ssh = conn;
+            sshRemotePort = remotePort;
+            sshSession = sid;
+            client = candidate;
+            return info;
+        } catch (SocketTimeoutException e) {
+            conn.close();
+            throw new IOException("The Python kernel on " + profile.id() + " is running but does not answer. "
+                    + "Try again in a moment, or choose Stop Python Kernel to start a new one.", e);
+        } catch (Exception e) {
+            boolean serverReachable = conn.isConnected();
+            conn.close();
+            if (!serverReachable) {
+                throw new IOException("The connection to " + profile.id() + " dropped. Try again.", e);
+            }
+            clearSession();
+            return null;
+        }
+    }
+
+    /**
+     * Continues the saved session on {@code profile}'s server, if there is one.
+     *
+     * @return false if a new kernel has to be started; a kernel with another .venv or working
+     *         directory is then left connected, to be shut down first
+     */
+    private boolean resumeSsh(SshProfile profile) throws Exception {
+        if (!hasSavedSshSession(profile)) return false;
+        String environment = prefs.getString(PREF_SSH_ENVIRONMENT, null);
+
+        JSONObject info = null;
+        KernelClient current = client;
+        if (current != null && ssh != null) {
+            try {
+                info = current.info();
+            } catch (Exception e) {
+                Log.i(TAG, "Current SSH connection is broken, opening a new one");
+            }
+        }
+        if (info == null) {
+            client = null;
+            closeSsh(false);
+            info = attachSavedSsh(profile);
+            if (info == null) return false;
+        }
+        // Sessions saved by older versions have no environment.
+        if (environment != null && !environment.equals(environmentOf(profile))) return false;
+        postSshState(profile, info);
+        return true;
     }
 
     /** Starts a kernel with {@code <venv>/bin/python} in Termux and waits until it answers. */
@@ -270,28 +352,12 @@ public final class KernelManager {
         session = sessionId;
         processFailure = null;
 
-        Intent intent = new Intent();
-        intent.setClassName(TERMUX_PACKAGE, RUN_COMMAND_SERVICE);
-        intent.setAction(ACTION_RUN_COMMAND);
-        intent.putExtra(EXTRA_PATH, venv + "/bin/python");
-        intent.putExtra(EXTRA_ARGUMENTS, new String[]{
-                "-u", "-c", readKernelScript(), "--port", String.valueOf(port), "--token", token});
-        intent.putExtra(EXTRA_WORKDIR, workDir);
-        intent.putExtra(EXTRA_BACKGROUND, true);
-        intent.putExtra(EXTRA_LABEL, "pynb kernel");
-        intent.putExtra(EXTRA_PENDING_INTENT, resultIntent(sessionId));
-
-        try {
-            // Connecting is always user-initiated while pynb is in the foreground, so a plain
-            // startService() is allowed; Termux promotes its own service to the foreground.
-            appContext.startService(intent);
-        } catch (IllegalStateException e) {
-            throw new IllegalStateException("Could not reach Termux. Open the Termux app once and try again.", e);
-        } catch (SecurityException e) {
-            throw new IllegalStateException("Termux refused the request. Grant pynb the \"Run commands in "
-                    + "Termux environment\" permission and set allow-external-apps=true in "
-                    + "~/.termux/termux.properties.", e);
-        }
+        // Saved before starting, so a kernel that comes up too late can still be found and stopped.
+        prefs.edit().putInt(PREF_PORT, port).putString(PREF_TOKEN, token)
+                .putString(PREF_BACKEND, "termux").apply();
+        runInTermux(venv + "/bin/python", new String[]{
+                "-u", "-c", readKernelScript(), "--port", String.valueOf(port), "--token", token},
+                workDir, "pynb kernel", sessionId);
 
         KernelClient candidate = new KernelClient(port, token);
         long deadline = SystemClock.elapsedRealtime() + START_TIMEOUT_MS;
@@ -302,8 +368,6 @@ public final class KernelManager {
             try {
                 JSONObject info = candidate.info();
                 client = candidate;
-                prefs.edit().putInt(PREF_PORT, port).putString(PREF_TOKEN, token)
-                        .putString(PREF_BACKEND, "termux").apply();
                 state.postValue(new KernelState(KernelState.Status.IDLE, null,
                         info.optString("python_version"), venvLabel));
                 return;
@@ -316,10 +380,36 @@ public final class KernelManager {
                 + "allow-external-apps=true is set in ~/.termux/termux.properties.");
     }
 
+    /** Runs a command in Termux's background; its end is reported to {@link #onProcessFinished}. */
+    private void runInTermux(String path, String[] args, String workDir, String label, String sessionId) {
+        Intent intent = new Intent();
+        intent.setClassName(TERMUX_PACKAGE, RUN_COMMAND_SERVICE);
+        intent.setAction(ACTION_RUN_COMMAND);
+        intent.putExtra(EXTRA_PATH, path);
+        intent.putExtra(EXTRA_ARGUMENTS, args);
+        intent.putExtra(EXTRA_WORKDIR, workDir);
+        intent.putExtra(EXTRA_BACKGROUND, true);
+        intent.putExtra(EXTRA_LABEL, label);
+        intent.putExtra(EXTRA_PENDING_INTENT, resultIntent(sessionId));
+
+        try {
+            // Connecting and stopping are always user-initiated while pynb is in the foreground, so a plain
+            // startService() is allowed; Termux promotes its own service to the foreground.
+            appContext.startService(intent);
+        } catch (IllegalStateException e) {
+            throw new IllegalStateException("Could not reach Termux. Open the Termux app once and try again.", e);
+        } catch (SecurityException e) {
+            throw new IllegalStateException("Termux refused the request. Grant pynb the \"Run commands in "
+                    + "Termux environment\" permission and set allow-external-apps=true in "
+                    + "~/.termux/termux.properties.", e);
+        }
+    }
+
     // ------------------------------------------------------------------ SSH
 
     /**
-     * Starts a kernel on an SSH server with the profile's remote .venv. Save the profile and its
+     * Goes back to the kernel this app started on the server earlier, with its variables, if it
+     * still runs; otherwise starts one with the profile's remote .venv. Save the profile and its
      * credentials in {@link #getSshProfiles()} first.
      */
     public void connectSsh(@NonNull SshProfile profile) {
@@ -327,8 +417,9 @@ public final class KernelManager {
         prefs.edit().putString(PREF_BACKEND, BACKEND_SSH).apply();
         state.setValue(new KernelState(KernelState.Status.CONNECTING, null, null, profile.venv, profile.id(), null));
         controlExecutor.execute(() -> {
-            shutdownQuietly();
             try {
+                if (resumeSsh(profile)) return;
+                shutdownQuietly();
                 doConnectSsh(profile);
             } catch (KnownHosts.UnverifiedHostException e) {
                 state.postValue(new KernelState(KernelState.Status.ERROR, e.getMessage(), null,
@@ -379,6 +470,7 @@ public final class KernelManager {
             client = candidate;
             prefs.edit().putString(PREF_BACKEND, BACKEND_SSH).putString(PREF_SSH_PROFILE, profile.id())
                     .putInt(PREF_SSH_REMOTE_PORT, remotePort).putString(PREF_SSH_SESSION, sid)
+                    .putString(PREF_SSH_ENVIRONMENT, environmentOf(profile))
                     .putString(PREF_TOKEN, token).remove(PREF_PORT).apply();
             state.postValue(new KernelState(KernelState.Status.IDLE, null,
                     info.optString("python_version"), profile.venv, profile.id(), null));
@@ -391,12 +483,14 @@ public final class KernelManager {
     /**
      * After a request failed: if the SSH session dropped, opens a new one to the same remote
      * kernel. Returns the new client, or null when the kernel can't be reached any more.
+     *
+     * @param tunnelIsDead reconnect even if the SSH session has not noticed the drop yet
      */
     @Nullable
-    private synchronized KernelClient recoverSsh(KernelClient failed) {
+    private synchronized KernelClient recoverSsh(KernelClient failed, boolean tunnelIsDead) {
         SshConnection conn = ssh;
         if (conn == null || client != failed) return null;
-        if (conn.isConnected()) return null; // tunnel is fine; the kernel itself failed
+        if (!tunnelIsDead && conn.isConnected()) return null; // tunnel is fine; the kernel itself failed
         conn.close();
         try {
             SshConnection fresh = SshConnection.open(conn.profile(), sshProfiles, knownHosts);
@@ -423,6 +517,11 @@ public final class KernelManager {
 
     /** Called by {@link TermuxResultReceiver} when the Termux process for a session ends. */
     void onProcessFinished(String sessionId, int exitCode, int err, String errmsg, String stdout, String stderr) {
+        CompletableFuture<String> stopping = stopOutput;
+        if (stopping != null && sessionId != null && sessionId.equals(stopSession)) {
+            stopping.complete(stdout);
+            return;
+        }
         if (sessionId == null || !sessionId.equals(session)) {
             return;
         }
@@ -448,6 +547,29 @@ public final class KernelManager {
 
     // ------------------------------------------------------------------ execution
 
+    /**
+     * Makes sure the server's kernel answers before a cell is sent, reconnecting if the
+     * connection dropped while idle. Checking first (instead of sending the cell again after a
+     * failure) means that a cell never runs twice.
+     */
+    private KernelClient checkedSshClient(KernelClient c, KernelState before) throws IOException {
+        try {
+            c.ping();
+            return c;
+        } catch (IOException | JSONException e) {
+            Log.i(TAG, "SSH connection dropped while idle, reconnecting");
+            KernelClient recovered = recoverSsh(c, true);
+            if (recovered != null) return recovered;
+            if (client == c) { // not stopped or replaced meanwhile
+                client = null;
+                closeSsh(false); // the session is kept, so Connect can go back to it
+                state.postValue(new KernelState(KernelState.Status.ERROR, "Lost connection to the kernel on "
+                        + before.target + ". The cell was not run.", null, before.venvPath, before.target, null));
+            }
+            throw new IOException("the kernel on " + before.target + " can't be reached", e);
+        }
+    }
+
     /** Runs code on the kernel; blocks. Must be called off the main thread. */
     public JSONObject execute(String code) throws Exception {
         KernelClient c = client;
@@ -456,11 +578,12 @@ public final class KernelManager {
         }
         KernelState before = currentState();
         state.postValue(before.with(KernelState.Status.BUSY));
+        if (ssh != null) c = checkedSshClient(c, before);
         try {
             return c.execute(code);
         } catch (IOException e) {
             if (ssh != null) {
-                KernelClient recovered = recoverSsh(c);
+                KernelClient recovered = recoverSsh(c, false);
                 if (recovered != null) {
                     state.postValue(before.with(KernelState.Status.IDLE));
                     throw new IOException("The connection to " + before.target + " dropped while the cell was "
@@ -469,7 +592,8 @@ public final class KernelManager {
                 }
             }
             // the kernel is gone (killed, phone slept the process away...)
-            if (!isAlive(c)) {
+            // (client != c: it was stopped on purpose)
+            if (client == c && !isAlive(c)) {
                 client = null;
                 closeSsh(false);
                 state.postValue(new KernelState(KernelState.Status.ERROR,
@@ -543,18 +667,85 @@ public final class KernelManager {
         });
     }
 
-    private void shutdownQuietly() {
+    /** True if there may be a kernel to stop: one in use, or one left running earlier. */
+    public boolean canStopKernel() {
+        return client != null || currentState().status == KernelState.Status.CONNECTING
+                || prefs.getInt(PREF_SSH_REMOTE_PORT, 0) > 0
+                || (isTermuxInstalled(appContext) && hasRunCommandPermission(appContext));
+    }
+
+    /**
+     * Stops the kernel in use, or the one last used, and every other pynb kernel left running in
+     * Termux.
+     *
+     * @param onDone gets a message for the user, on the main thread
+     */
+    public void stopKernel(@NonNull Consumer<String> onDone) {
+        if (lastUsedSsh()) tryReattach(); // reaching a server's kernel needs its SSH tunnel
+        controlExecutor.execute(() -> {
+            // Reattaching just failed, but the session was kept: the server could not be reached.
+            boolean unreachable = client == null && prefs.getInt(PREF_SSH_REMOTE_PORT, 0) > 0;
+            boolean stopped = shutdownQuietly();
+            state.postValue(KernelState.disconnected());
+            String problem = null;
+            if (isTermuxInstalled(appContext) && hasRunCommandPermission(appContext)) {
+                try {
+                    if (stopped) SystemClock.sleep(500); // let it exit by itself
+                    stopped |= stopTermuxKernels() > 0;
+                } catch (Exception e) {
+                    Log.w(TAG, "Stopping Termux kernels failed", e);
+                    problem = e.getMessage();
+                }
+            }
+            if (unreachable) problem = appContext.getString(R.string.kernel_stop_unreachable);
+            String message = stopped && !unreachable ? appContext.getString(R.string.kernel_stopped)
+                    : problem != null ? problem : appContext.getString(R.string.kernel_none_running);
+            new Handler(Looper.getMainLooper()).post(() -> onDone.accept(message));
+        });
+    }
+
+    /** Ends all pynb kernels in Termux, waits for it, and returns how many there were. */
+    private int stopTermuxKernels() throws Exception {
+        CompletableFuture<String> output = new CompletableFuture<>();
+        String id = newToken().substring(0, 12);
+        stopOutput = output;
+        stopSession = id;
+        try {
+            runInTermux(TERMUX_PREFIX + "/bin/sh", new String[]{"-c", TermuxStopScript.script()},
+                    TERMUX_HOME, "pynb: stop kernels", id);
+            int count = TermuxStopScript.parseCount(output.get(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS));
+            if (count < 0) throw new IllegalStateException(appContext.getString(R.string.kernel_stop_failed));
+            return count;
+        } catch (TimeoutException e) {
+            throw new IllegalStateException(appContext.getString(R.string.kernel_stop_failed), e);
+        } finally {
+            stopSession = null;
+            stopOutput = null;
+        }
+    }
+
+    /** Shuts down the kernel in use, or the last Termux one; returns true if it confirmed. */
+    private boolean shutdownQuietly() {
         KernelClient c = client;
+        if (c == null) {
+            // Not reattached yet: it would be left running once its port and token are forgotten.
+            int port = prefs.getInt(PREF_PORT, 0);
+            String token = prefs.getString(PREF_TOKEN, null);
+            if (port > 0 && token != null) c = new KernelClient(port, token);
+        }
+        boolean confirmed = false;
         client = null;
         session = null;
         clearSession();
         if (c != null) {
             try {
                 c.shutdown();
+                confirmed = true;
             } catch (Exception ignored) {
             }
         }
         closeSsh(true);
+        return confirmed;
     }
 
     /** Closes the SSH session, optionally deleting the session's files on the server first. */
@@ -576,7 +767,7 @@ public final class KernelManager {
 
     private void clearSession() {
         prefs.edit().remove(PREF_PORT).remove(PREF_TOKEN).remove(PREF_SSH_REMOTE_PORT)
-                .remove(PREF_SSH_SESSION).apply();
+                .remove(PREF_SSH_SESSION).remove(PREF_SSH_ENVIRONMENT).apply();
     }
 
     // ------------------------------------------------------------------ helpers

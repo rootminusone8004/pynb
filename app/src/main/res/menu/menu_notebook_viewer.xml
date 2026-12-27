@@ -78,9 +78,9 @@
             app:showAsAction="never" />
 
         <item
-            android:id="@+id/action_kernel_disconnect"
+            android:id="@+id/action_kernel_stop"
             android:icon="@drawable/ic_close"
-            android:title="Disconnect Kernel"
+            android:title="@string/kernel_stop"
             app:showAsAction="never" />
     </group>
 

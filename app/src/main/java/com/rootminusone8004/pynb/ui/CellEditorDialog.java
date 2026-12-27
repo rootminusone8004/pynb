@@ -7,6 +7,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.Selection;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextWatcher;
@@ -27,6 +28,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.DialogFragment;
+import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.button.MaterialButton;
@@ -52,17 +54,24 @@ import org.json.JSONObject;
  *
  * <p>Code cells get live Python highlighting, auto-indent (keeps the previous line's
  * indentation and adds a level after a trailing {@code :}) and a key bar with Tab / unindent
- * and the symbols that are hard to reach on phone keyboards. Markdown cells get a markdown key
+ * and the symbols that are hard to reach on phone keyboards. Brackets and quotes are closed
+ * automatically. Markdown cells get a markdown key
  * bar. "Done" applies the edit; for code cells "Apply and run" also runs the cell.</p>
+ *
+ * <p>For a new cell, the cell is only added to the notebook when the edit is applied.</p>
  */
 public class CellEditorDialog extends DialogFragment {
 
     /** Implemented by the hosting activity. */
     public interface Host {
         void onRunEditedCell(int cellIndex);
+
+        void onCellInserted(int cellIndex);
     }
 
     private static final String ARG_CELL_INDEX = "cell_index";
+    private static final String ARG_NEW_CELL = "new_cell";
+    private static final String ARG_IS_CODE = "is_code";
     private static final String INDENT = "    ";
     private static final String[] CODE_KEYS = {"⇥", "⇤", ":", "(", ")", "[", "]", "{", "}", "\"", "'",
             "=", "#", "_", ".", ",", "+", "-", "*", "/", "<", ">", "!", "%", "@"};
@@ -73,6 +82,8 @@ public class CellEditorDialog extends DialogFragment {
     private NotebookViewerViewModel viewModel;
     private int cellIndex;
     private boolean isCode;
+    /** True if applying adds a cell at {@link #cellIndex} instead of changing the one there. */
+    private boolean isNewCell;
     private String originalSource = "";
     private boolean isDark;
 
@@ -81,6 +92,15 @@ public class CellEditorDialog extends DialogFragment {
     private final Runnable highlightTask = this::applyHighlight;
     private boolean selfEdit = false;
     private int pendingIndentAt = -1;
+    /** Position of a character that was just typed, or -1. */
+    private int typedAt = -1;
+    /** Position where an opening bracket or quote was just deleted, or -1. */
+    private int openerDeletedAt = -1;
+    private char deletedChar;
+
+    /** Marks a closing bracket or quote added by the editor, which typing it again skips over. */
+    private static final class AutoClosed {
+    }
 
     // Completions from the connected kernel (Termux or SSH). Nothing is computed on the phone.
     private static final long COMPLETE_DELAY_MS = 250;
@@ -99,11 +119,20 @@ public class CellEditorDialog extends DialogFragment {
         return dialog;
     }
 
+    /** Editor for a cell that will be added at {@code cellIndex}. */
+    public static CellEditorDialog newCellInstance(int cellIndex, boolean code) {
+        CellEditorDialog dialog = newInstance(cellIndex);
+        dialog.requireArguments().putBoolean(ARG_NEW_CELL, true);
+        dialog.requireArguments().putBoolean(ARG_IS_CODE, code);
+        return dialog;
+    }
+
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setStyle(STYLE_NORMAL, R.style.Theme_Pynb_FullScreenDialog);
         cellIndex = requireArguments().getInt(ARG_CELL_INDEX);
+        isNewCell = requireArguments().getBoolean(ARG_NEW_CELL);
         viewModel = new ViewModelProvider(requireActivity()).get(NotebookViewerViewModel.class);
         int night = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         isDark = night == Configuration.UI_MODE_NIGHT_YES;
@@ -148,17 +177,42 @@ public class CellEditorDialog extends DialogFragment {
 
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        if (viewModel.getNotebook().getValue() != null || savedInstanceState == null) {
+            showCell(savedInstanceState);
+            return;
+        }
+        // Restored after Android ended the app: the typed text is back in the view already, but
+        // the notebook is still loading.
+        viewModel.getNotebook().observe(getViewLifecycleOwner(), new Observer<Notebook>() {
+            @Override
+            public void onChanged(Notebook nb) {
+                if (nb == null) return;
+                viewModel.getNotebook().removeObserver(this);
+                showCell(savedInstanceState);
+            }
+        });
+        viewModel.getErrorMessage().observe(getViewLifecycleOwner(), error -> {
+            if (error != null) dismissAllowingStateLoss();
+        });
+    }
+
+    private void showCell(@Nullable Bundle savedInstanceState) {
         Notebook nb = viewModel.getNotebook().getValue();
-        if (nb == null || cellIndex < 0 || cellIndex >= nb.getCells().size()) {
+        if (nb == null || cellIndex < 0 || cellIndex >= nb.getCells().size() + (isNewCell ? 1 : 0)) {
             dismissAllowingStateLoss();
             return;
         }
-        NotebookCell cell = nb.getCells().get(cellIndex);
-        isCode = cell.isCode();
-        originalSource = cell.getSource();
-
-        binding.editorToolbar.setTitle(getString(isCode ? R.string.editor_title_code
-                : R.string.editor_title_markdown, cellIndex + 1));
+        if (isNewCell) {
+            isCode = requireArguments().getBoolean(ARG_IS_CODE);
+            binding.editorToolbar.setTitle(isCode ? R.string.editor_title_new_code
+                    : R.string.editor_title_new_markdown);
+        } else {
+            NotebookCell cell = nb.getCells().get(cellIndex);
+            isCode = cell.isCode();
+            originalSource = cell.getSource();
+            binding.editorToolbar.setTitle(getString(isCode ? R.string.editor_title_code
+                    : R.string.editor_title_markdown, cellIndex + 1));
+        }
         binding.editorToolbar.setNavigationOnClickListener(v -> closeWithConfirmation());
         binding.editorToolbar.inflateMenu(R.menu.menu_cell_editor);
         binding.editorToolbar.getMenu().findItem(R.id.action_editor_run).setVisible(isCode);
@@ -206,9 +260,16 @@ public class CellEditorDialog extends DialogFragment {
     }
 
     private void apply(boolean run) {
-        viewModel.updateCellSource(cellIndex, currentText());
-        if (run && getActivity() instanceof Host) {
-            ((Host) getActivity()).onRunEditedCell(cellIndex);
+        Host host = getActivity() instanceof Host ? (Host) getActivity() : null;
+        if (isNewCell) {
+            // On failure keep the editor open, so the typed text is not lost.
+            if (!viewModel.insertCell(cellIndex, isCode, currentText())) return;
+            if (host != null) host.onCellInserted(cellIndex);
+        } else {
+            viewModel.updateCellSource(cellIndex, currentText());
+        }
+        if (run && host != null) {
+            host.onRunEditedCell(cellIndex);
         }
         dismiss();
     }
@@ -335,12 +396,17 @@ public class CellEditorDialog extends DialogFragment {
     private final TextWatcher watcher = new TextWatcher() {
         @Override
         public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+            deletedChar = count == 1 && after == 0 ? s.charAt(start) : 0;
         }
 
         @Override
         public void onTextChanged(CharSequence s, int start, int before, int count) {
             if (!selfEdit && isCode && before == 0 && count == 1 && s.charAt(start) == '\n') {
                 pendingIndentAt = start + 1;
+            }
+            if (!selfEdit && isCode) {
+                typedAt = before == 0 && count == 1 ? start : -1;
+                openerDeletedAt = AutoClose.closerOf(deletedChar) != 0 ? start : -1;
             }
         }
 
@@ -360,11 +426,48 @@ public class CellEditorDialog extends DialogFragment {
                 }
             }
             if (isCode) {
+                if (!selfEdit) autoClose(s);
                 scheduleHighlight();
                 if (!selfEdit) scheduleCompletion();
             }
         }
     };
+
+    /** Adds, skips or removes a closing bracket or quote after a single-character edit. */
+    private void autoClose(Editable s) {
+        int typed = typedAt;
+        int deleted = openerDeletedAt;
+        typedAt = -1;
+        openerDeletedAt = -1;
+        selfEdit = true;
+        try {
+            if (typed >= 0 && typed < s.length()) {
+                char c = s.charAt(typed);
+                if (isAutoClosed(s, typed + 1, c)) {
+                    s.delete(typed + 1, typed + 2); // typed the closer that was already there
+                    return;
+                }
+                char closer = AutoClose.closerFor(s, typed);
+                if (closer != 0) {
+                    s.insert(typed + 1, String.valueOf(closer));
+                    s.setSpan(new AutoClosed(), typed + 1, typed + 2, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    Selection.setSelection(s, typed + 1);
+                }
+            } else if (deleted >= 0 && isAutoClosed(s, deleted, AutoClose.closerOf(deletedChar))) {
+                s.delete(deleted, deleted + 1); // the pair was still empty
+            }
+        } finally {
+            selfEdit = false;
+        }
+    }
+
+    private static boolean isAutoClosed(Editable s, int at, char closer) {
+        if (at >= s.length() || s.charAt(at) != closer) return false;
+        for (AutoClosed mark : s.getSpans(at, at + 1, AutoClosed.class)) {
+            if (s.getSpanStart(mark) == at && s.getSpanEnd(mark) == at + 1) return true;
+        }
+        return false;
+    }
 
     /** Indentation for a new line after the newline at {@code newlineIndex}. */
     static String indentFor(CharSequence text, int newlineIndex) {

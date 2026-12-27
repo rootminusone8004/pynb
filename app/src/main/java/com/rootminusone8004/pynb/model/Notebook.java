@@ -14,7 +14,8 @@ public class Notebook implements Serializable {
     private int nbformat = 4;
     private int nbformatMinor = 2;
     private NotebookMetadata metadata = new NotebookMetadata();
-    private List<NotebookCell> cells = new ArrayList<>();
+    /** Replaced, never changed in place, when a cell is added or removed: background threads may be iterating it. */
+    private volatile List<NotebookCell> cells = new ArrayList<>();
     /** Original notebook JSON, so saving keeps everything this app does not model. */
     private transient org.json.JSONObject rawJson;
 
@@ -72,6 +73,21 @@ public class Notebook implements Serializable {
         for (int i = 0; i < this.cells.size(); i++) {
             this.cells.get(i).setCellIndex(i);
         }
+    }
+
+    /** Inserts a cell so that it ends up at {@code index}. */
+    public void insertCell(int index, NotebookCell cell) {
+        List<NotebookCell> updated = new ArrayList<>(cells);
+        updated.add(index, cell);
+        setCells(updated);
+    }
+
+    /** Removes and returns the cell at {@code index}. */
+    public NotebookCell removeCell(int index) {
+        List<NotebookCell> updated = new ArrayList<>(cells);
+        NotebookCell removed = updated.remove(index);
+        setCells(updated);
+        return removed;
     }
 
     public int getTotalCells() {

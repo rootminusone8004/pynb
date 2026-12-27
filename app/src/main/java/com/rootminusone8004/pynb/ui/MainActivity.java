@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -11,9 +12,12 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.rootminusone8004.pynb.R;
 import com.rootminusone8004.pynb.adapter.RecentFilesAdapter;
 import com.rootminusone8004.pynb.adapter.RecentFoldersAdapter;
 import com.rootminusone8004.pynb.databinding.ActivityMainBinding;
+import com.rootminusone8004.pynb.kernel.KernelManager;
 import com.rootminusone8004.pynb.util.FileUtils;
 import com.rootminusone8004.pynb.util.RecentFilesManager.RecentItem;
 import com.rootminusone8004.pynb.util.RecentFoldersManager.RecentFolder;
@@ -40,6 +44,8 @@ public class MainActivity extends AppCompatActivity {
                     openFolderWorkspace(uri);
                 }
             });
+
+    private final NotebookCreator notebookCreator = new NotebookCreator(this, () -> {});
 
     // Single File Picker
     private final ActivityResultLauncher<String[]> openDocumentLauncher =
@@ -80,6 +86,7 @@ public class MainActivity extends AppCompatActivity {
 
         viewModel = new ViewModelProvider(this).get(MainViewModel.class);
 
+        setupToolbar();
         setupButtons();
         setupRecentFoldersList();
         setupRecentFilesList();
@@ -90,6 +97,24 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         viewModel.loadRecents();
+        binding.toolbar.getMenu().findItem(R.id.action_kernel_stop)
+                .setVisible(KernelManager.get(this).canStopKernel());
+    }
+
+    private void setupToolbar() {
+        binding.toolbar.inflateMenu(R.menu.menu_main);
+        binding.toolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() != R.id.action_kernel_stop) return false;
+            new MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.kernel_stop)
+                    .setMessage(R.string.kernel_stop_message)
+                    .setPositiveButton(R.string.kernel_stop_confirm, (d, w) ->
+                            KernelManager.get(this).stopKernel(message -> Toast.makeText(
+                                    getApplicationContext(), message, Toast.LENGTH_LONG).show()))
+                    .setNegativeButton(R.string.cancel, null)
+                    .show();
+            return true;
+        });
     }
 
     private void setupButtons() {
@@ -100,6 +125,9 @@ public class MainActivity extends AppCompatActivity {
         binding.btnOpenNotebook.setOnClickListener(v -> {
             openDocumentLauncher.launch(new String[]{"*/*"});
         });
+
+        // Create a blank notebook
+        binding.btnNewNotebook.setOnClickListener(v -> notebookCreator.launch(null));
 
         // Sample 1: Data Science
         binding.cardSampleDataScience.setOnClickListener(v -> {

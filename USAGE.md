@@ -1,6 +1,6 @@
 # 📖 pynb User Guide & Usage Techniques
 
-Welcome to **pynb**! This guide covers how to open and read Jupyter notebooks, edit cells, run Python on your phone (Termux) or on your own server (SSH), use code suggestions, and save your work back to `.ipynb`.
+Welcome to **pynb**! This guide covers how to open and read Jupyter notebooks, create and edit cells, run Python on your phone (Termux) or on your own server (SSH), use code suggestions, and save your work back to `.ipynb`.
 
 ---
 
@@ -14,7 +14,7 @@ Welcome to **pynb**! This guide covers how to open and read Jupyter notebooks, e
 
 ## 📂 Opening Notebooks
 
-There are three convenient ways to open and read Jupyter notebooks in **pynb**:
+There are several ways to open and read Jupyter notebooks in **pynb**:
 
 ### 1. Folder Workspace Explorer
   - Tap **"Choose Folder Workspace"** on the home screen.
@@ -36,6 +36,10 @@ There are three convenient ways to open and read Jupyter notebooks in **pynb**:
     - **Machine Learning & Diagnostics**: Classifier evaluation metrics and error traceback examples.
     - **Python Fundamentals & Syntax**: OOP classes, lambdas, and stdout outputs.
 
+### 5. Create a New Notebook
+  - Tap **"New Notebook"** on the home screen, or **+** in the folder browser's toolbar.
+  - Choose a folder and a name (keep the `.ipynb` ending). A blank notebook is created and opened, ready for its first cell.
+
 ---
 
 ## 📓 Inside the Notebook Viewer
@@ -43,6 +47,9 @@ There are three convenient ways to open and read Jupyter notebooks in **pynb**:
 - **Smooth Scrolling**: Scroll naturally through hundreds of cells at 60/120 FPS.
 - **Copy Code / Markdown**: Tap the copy icon on any code or markdown cell header to copy its contents to the clipboard.
 - **Source / Rendered Toggle**: Tap the "Source" button on any Markdown cell to inspect the raw markdown syntax.
+- **Outputs**: Text, pictures, SVG, LaTeX, Markdown and static HTML are shown. Scripts don't run, so interactive charts (Plotly, Bokeh, widgets) show a hint instead.
+- **Pasted Pictures**: Pictures pasted into Markdown cells in Jupyter are shown. Pictures stored as separate files next to the notebook are not; their names are listed below the cell.
+- **Web Pictures**: Pictures that a Markdown cell links to on the web are not loaded until you tap **Load pictures from the web…** and confirm. Only `https` pictures can be loaded.
 - **Collapse / Expand**: Tap the collapse arrow on long code blocks to fold or unfold the cell.
 - **Inspect Plots**: Tap any Matplotlib or Seaborn figure to open it in fullscreen mode with pinch-to-zoom and pan.
 - **Table of Contents (Outline)**: Tap the Outline icon in the top toolbar to view all Markdown headings and jump straight to any section.
@@ -75,14 +82,21 @@ There are three convenient ways to open and read Jupyter notebooks in **pynb**:
 Tap ✏️ on a markdown or code cell to open the full-screen editor.
 
 - **Code cells**: Python syntax highlighting, automatic indentation (a new line keeps the previous line's indentation and adds a level after a `:`), and a key bar with **⇥** (indent; indents every selected line), **⇤** (unindent) and symbols that are awkward on phone keyboards.
+- **Auto-closing**: typing `(`, `[`, `{`, `"` or `'` in a code cell adds the closing one after the cursor. Type the closing one to skip over it, or delete the opening one of an empty pair to remove both.
 - **Markdown cells**: a key bar with `#`, `*`, `` ` ``, `$`, `>`, `|` and brackets.
 - **✓ Done** applies the edit; **▶ Apply and run** also runs a code cell (see below). Closing with ✕ or Back asks before discarding changes.
 
 Edited cells keep their outputs until they are run again. Use **Save** to write the changes into the `.ipynb` file.
 
+### ➕ Adding & Deleting Cells
+
+Tap **+** on any cell to add a code or markdown cell above or below it, or use the **Code** / **Markdown** buttons at the end of the notebook. The editor opens for the new cell; **✓ Done** or **▶ Apply and run** adds it, and closing with ✕ or Back adds nothing.
+
+Tap the trash icon on a cell to delete it. **Undo** appears at the bottom for a few seconds and puts the cell back with its outputs. A running or queued cell cannot be deleted until it finishes. The file itself only changes when you **Save**.
+
 ### 💡 Code Suggestions & Parameter Hints
 
-When a kernel is connected (Termux or SSH server), typing in a code cell's editor shows suggestions in a strip above the key bar. Tap one to insert it. They come from the running Python session: variables defined by earlier cells and their attributes (`df.` → `head`, `describe`…), functions, keywords, builtins, and installed modules after `import` / `from … import`. Inside a call, a bar shows the function's parameters with the one you are typing highlighted. For example, typing `range(1, ` shows `range(start, stop[, step])` with `stop` highlighted. The bar goes away when you type `)`. Suggestions and hints only appear while connected. A kernel started by an older pynb version has no suggestions until you **Disconnect** and connect again.
+When a kernel is connected (Termux or SSH server), typing in a code cell's editor shows suggestions in a strip above the key bar. Tap one to insert it. They come from the running Python session: variables defined by earlier cells and their attributes (`df.` → `head`, `describe`…), functions, keywords, builtins, and installed modules after `import` / `from … import`. Inside a call, a bar shows the function's parameters with the one you are typing highlighted. For example, typing `range(1, ` shows `range(start, stop[, step])` with `stop` highlighted. The bar goes away when you type `)`. Suggestions and hints only appear while connected. A kernel started by an older pynb version has no suggestions until you choose **Stop Python Kernel** and connect again.
 
 ---
 
@@ -140,7 +154,7 @@ pynb copies its small kernel script to `~/.pynb/` on the server, starts it with 
 Good to know:
 
 - Code, files, `!shell`, `%pip` and `%cd` act on the **server**. The notebook itself is still saved on your phone.
-- The server kernel keeps running if the connection drops or the app is closed (it stops by itself after 4 hours idle). pynb reconnects to it automatically, so your variables are kept. If the connection drops *while* a cell runs, that cell's output is lost.
+- The server kernel keeps running if the connection drops or the app is closed (it stops by itself after 4 hours idle). pynb reconnects to it automatically, so your variables are kept: if the connection dropped while idle, just tap ▶ and the cell runs after reconnecting. If it can't, tap **Connect** once the server is reachable again: with the same `.venv` and working directory you get the same kernel back. For fresh variables, use **Restart Kernel**. If the connection drops *while* a cell runs, that cell's output is lost, and pynb does not run it again by itself, because it may still be running on the server.
 - The server needs `sh` and must allow SSH port forwarding (`AllowTcpForwarding`, on by default). Windows servers, PuTTY `.ppk` keys (convert them with `puttygen key.ppk -O private-openssh -o key.pem`) and two-factor prompts are not supported.
 
 ---
@@ -148,10 +162,15 @@ Good to know:
 ## 💾 Running and Saving
 
 - **▶ / ■** on a cell runs it or stops it. **Run All** runs every code cell and stops at the first error.
-- **Interrupt**, **Restart** (fresh variables) and **Disconnect** are in the menu.
+- **Interrupt**, **Restart** (fresh variables) and **Stop Python Kernel** are in the menu.
+- **Stop Python Kernel** is also the ■ button on the home screen. It ends the Python process, including any pynb kernel left behind in Termux, so you never have to find and kill it there. Closing the app does not stop the kernel: it keeps your variables and ends by itself after 4 hours idle.
 - **Save** writes your edits and outputs into the `.ipynb` file. Only changed cells are rewritten, and the file keeps Jupyter's own formatting. Notebooks that cannot be overwritten (samples, read-only files) are saved with **Save As…**.
 
 **Supported:** printed output, the value of the last line, `display()`, rich `_repr_*_` objects, matplotlib figures, tracebacks, `!shell commands`, `%pip`, `%cd`, `%pwd`, `%time`, `%%bash` and `%%writefile`. Outputs appear when a cell finishes (they are not streamed live), and `input()` is not supported.
+
+### Unsaved changes
+
+pynb keeps a draft of unsaved changes and outputs in its private storage, so they are not lost if Android ends the app. Text in an open cell editor also comes back when Android restores the app, but not if you swipe the app away. Opening the notebook again restores your changes, still marked **● unsaved**; the `.ipynb` file only changes when you **Save**. Saving, or leaving with **Discard**, deletes the draft. If the file was changed by another app in the meantime, pynb asks which version to use. Drafts are not part of Android backups and are deleted after 30 days without changes. Notebooks in the old nbformat 3 can't be saved by pynb, so they get no drafts either.
 
 ---
 
@@ -161,4 +180,7 @@ Good to know:
 - **SSH: "Could not reach host"**: check the address and your network, and that the firewall (for AWS: the security group) allows inbound SSH on the port you entered.
 - **SSH: "Authentication failed"**: check the user name (EC2: `ec2-user`, `ubuntu`, `admin`…) and that your key is in the server's `~/.ssh/authorized_keys`.
 - **SSH: "No Python at …/bin/python"**: the `.venv` path does not exist on the server; create it with `python3 -m venv <path>`.
-- **No suggestions**: suggestions need a connected kernel. A kernel started by an older pynb version has no suggestions until you **Disconnect** and connect again.
+- **"Pictures not shown"**: the picture is a separate file, or has a format or address pynb can't load. Paste it into the cell in Jupyter to store it in the notebook.
+- **An output says it needs scripts**: pynb never runs scripts from a notebook. For Plotly, Bokeh and similar charts, output a static picture (e.g. PNG) instead.
+- **Python still runs in Termux**: tap **Stop Python Kernel** on the home screen.
+- **No suggestions**: suggestions need a connected kernel. A kernel started by an older pynb version has no suggestions until you choose **Stop Python Kernel** and connect again.

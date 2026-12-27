@@ -52,7 +52,8 @@
             android:windowSoftInputMode="adjustResize"
             tools:ignore="LockedOrientationActivity">
 
-            <!-- Open via Content URI with .ipynb extension -->
+            <!-- Open via Content URI. Android has no MIME type for .ipynb, so its Files app and
+                 most others send application/octet-stream, often with a URI without file name. -->
             <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
@@ -60,8 +61,10 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/x-ipynb+json" />
+                <data android:mimeType="application/octet-stream" />
             </intent-filter>
 
+            <!-- Any other type, if the URI ends with .ipynb -->
             <intent-filter tools:ignore="AppLinkUrlError">
                 <action android:name="android.intent.action.VIEW" />
                 <action android:name="android.intent.action.EDIT" />
@@ -69,7 +72,9 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="content" />
                 <data android:host="*" />
+                <data android:mimeType="*/*" />
                 <data android:pathPattern=".*\\.ipynb" />
+                <data android:pathPattern=".*\\..*\\.ipynb" />
             </intent-filter>
 
             <!-- Open via File URI -->

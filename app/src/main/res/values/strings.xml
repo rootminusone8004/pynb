@@ -41,6 +41,13 @@
     <string name="kernel_permission_denied">Without the \"Run commands in Termux environment\" permission pynb cannot start Python in Termux. You can grant it in Android settings → Apps → pynb → Permissions.</string>
     <string name="kernel_failed_title">Could not start Python</string>
     <string name="kernel_not_connected">Connect to a Python kernel first</string>
+    <string name="kernel_stop">Stop Python Kernel</string>
+    <string name="kernel_stop_message">Stop the running Python kernel, including any left behind in Termux? Its variables are lost; your notebooks are not changed.</string>
+    <string name="kernel_stop_confirm">Stop</string>
+    <string name="kernel_stopped">Python kernel stopped</string>
+    <string name="kernel_none_running">No Python kernel was running</string>
+    <string name="kernel_stop_unreachable">The SSH server could not be reached, so its kernel may still be running. It ends by itself after 4 hours without use.</string>
+    <string name="kernel_stop_failed">Termux did not answer. Open the Termux app once and try again.</string>
     <string name="kernel_restarted">Kernel restarted</string>
 
     <!-- SSH kernel -->
@@ -74,6 +81,11 @@
     <string name="ssh_changed_message">The host key of %1$s is different from the one you trusted before. This happens when a server is rebuilt (e.g. a new EC2 instance on the same address), but it can also mean someone is intercepting the connection.\n\nPreviously trusted:\n%2$s\n\nNow presented (%3$s):\n%4$s\n\nOnly continue if you know why the key changed.</string>
     <string name="ssh_trust">Trust and connect</string>
     <string name="ssh_trust_new_key">Trust the new key</string>
+    <string name="draft_restored">Your unsaved changes were restored</string>
+    <string name="draft_conflict_title">Restore unsaved changes?</string>
+    <string name="draft_conflict_message">You have unsaved changes to this notebook from %1$s, but the file has been changed by something else since then.\n\nIf you restore them, saving replaces the newer file.</string>
+    <string name="draft_conflict_restore">Restore my changes</string>
+    <string name="draft_conflict_delete">Delete them</string>
     <string name="unsaved_title">Unsaved changes</string>
     <string name="unsaved_message">Save your edits and the outputs of the cells you ran before leaving?</string>
     <string name="save">Save</string>
@@ -85,10 +97,41 @@
     <string name="edit_cell">Edit cell</string>
     <string name="editor_title_code">Edit code cell #%d</string>
     <string name="editor_title_markdown">Edit markdown cell #%d</string>
+    <string name="editor_title_new_code">New code cell</string>
+    <string name="editor_title_new_markdown">New markdown cell</string>
     <string name="editor_done">Done</string>
     <string name="editor_apply_run">Apply and run</string>
     <string name="editor_hint">Type here…</string>
     <string name="editor_discard_title">Discard edits?</string>
     <string name="editor_discard_message">Your changes to this cell will be lost.</string>
     <string name="editor_keep_editing">Keep editing</string>
+
+    <!-- Hints for content that is not shown -->
+    <string name="hidden_pictures">Pictures not shown: %1$s</string>
+    <string name="output_picture_broken">This picture could not be read.</string>
+    <string name="output_html_partly">Parts of this output are not shown: pynb does not run its scripts or load web content.</string>
+    <string name="output_html_hidden">This output is not shown: it needs scripts or web content, which pynb does not run or load.</string>
+    <string name="output_html_empty">This HTML output has nothing visible.</string>
+    <string name="output_unsupported">This output can\'t be shown (%1$s).</string>
+    <string name="output_no_webview">This output needs Android System WebView, which is not available right now.</string>
+
+    <!-- Pictures on web servers -->
+    <string name="remote_images_button">Load pictures from the web…</string>
+    <string name="remote_images_title">Load pictures from the web?</string>
+    <string name="remote_images_message">This cell has pictures on:\n%1$s\n\nLoading them tells these servers your IP address and that you opened this notebook. This allows web pictures in the whole notebook until you close it.</string>
+    <string name="remote_images_load">Load</string>
+
+    <!-- New cells and notebooks -->
+    <string name="add_cell">Add cell</string>
+    <string name="add_code">Code</string>
+    <string name="add_markdown">Markdown</string>
+    <string name="add_code_below">Code cell below</string>
+    <string name="add_markdown_below">Markdown cell below</string>
+    <string name="add_code_above">Code cell above</string>
+    <string name="add_markdown_above">Markdown cell above</string>
+    <string name="delete_cell">Delete cell</string>
+    <string name="cell_deleted">Cell deleted</string>
+    <string name="undo">Undo</string>
+    <string name="new_notebook">New Notebook</string>
+    <string name="new_notebook_failed">Could not create the notebook: %1$s</string>
 </resources>

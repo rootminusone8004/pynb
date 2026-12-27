@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 
 /**
  * Writes a notebook back to .ipynb (nbformat 4).
@@ -54,6 +55,40 @@ public final class NotebookWriter {
         writeValue(sb, out, 0);
         sb.append('\n');
         return sb.toString();
+    }
+
+    /** The .ipynb text of a new notebook without cells. */
+    public static String blankNotebook() throws JSONException {
+        JSONObject root = new JSONObject()
+                .put("cells", new JSONArray())
+                .put("metadata", new JSONObject()
+                        .put("kernelspec", new JSONObject()
+                                .put("display_name", "Python 3")
+                                .put("language", "python")
+                                .put("name", "python3"))
+                        .put("language_info", new JSONObject().put("name", "python")))
+                .put("nbformat", 4)
+                .put("nbformat_minor", 5);
+        StringBuilder sb = new StringBuilder();
+        writeValue(sb, root, 0);
+        return sb.append('\n').toString();
+    }
+
+    /** Creates a code or markdown cell that is valid for the notebook's format version. */
+    public static NotebookCell newCell(Notebook notebook, boolean code, String source) throws JSONException {
+        JSONObject json = new JSONObject()
+                .put("cell_type", code ? "code" : "markdown")
+                .put("metadata", new JSONObject())
+                .put("source", splitLines(source));
+        if (code) {
+            json.put("execution_count", JSONObject.NULL);
+            json.put("outputs", new JSONArray());
+        }
+        // Cell ids are required from nbformat 4.5 on, and not allowed before.
+        if (notebook.getNbformat() == 4 && notebook.getNbformatMinor() >= 5) {
+            json.put("id", UUID.randomUUID().toString().substring(0, 8));
+        }
+        return NotebookParser.parseCell(json);
     }
 
     /** The JSON a cell is saved as (used to refresh its source JSON after saving). */

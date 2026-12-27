@@ -5,6 +5,32 @@ All notable changes to the **pynb** project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.0] - 2026-12-28
+### Added
+- **New notebooks**: Create a blank `.ipynb` file from the home screen or a folder.
+- **Add and delete cells**: Use **+** and the trash button on any cell. Deleting can be undone.
+- **Automatic drafts**: Unsaved changes come back even if Android closes the app.
+- **Stop Python Kernel**: End Python with one tap, including kernels left behind in Termux.
+- **More outputs**: SVG, LaTeX, Markdown and static HTML outputs, and pictures pasted into cells.
+- **Auto-closing brackets and quotes**: Typing `(`, `[`, `{`, `"` or `'` in the code editor also adds the closing one. Typing the closing one skips over it, and deleting the opening one of an empty pair removes both.
+- **Highlighting inside `{}`**: Expressions in f-strings (`print(f"{total + 1:.2f}")`) and in `"{name}".format(...)` are highlighted as code.
+- **Hints for hidden content**: pynb says when a picture or an output can't be shown, for example an interactive chart that needs scripts.
+
+### Changed
+- **Web pictures load only after you allow them**, per notebook. Before, opening a notebook contacted the web servers of the pictures in its Markdown cells.
+- **"Disconnect Kernel" is now "Stop Python Kernel"**: It ends the Python process instead of only disconnecting from it.
+
+### Fixed
+- **Save after Save As**: Saving no longer goes to the original file after the screen was recreated, for example by switching between light and dark mode.
+- **Changes made while saving** stay marked as unsaved.
+- **Run after a dropped connection**: If the SSH connection dropped while idle, running a cell now reconnects and runs it, instead of only reconnecting.
+- **SSH reconnect**: Connecting again after the server was unreachable goes back to the running kernel, with its variables, instead of starting a new one.
+- **Leftover kernels**: Connecting again, a slow start or a busy kernel no longer leaves a forgotten Python process running. A kernel being stopped now exits even if a cell ignores the interrupt.
+- **Empty screen**: The notebook and the folder view load again when you return after Android ended the app in the background.
+- **Opening from the Files app**: pynb is now offered for `.ipynb` files in Android's Files app and other apps that send them as `application/octet-stream`.
+- **Figure viewer**: Tapped figures open scaled to the screen and centered, and zooming and panning stay within the figure.
+- **Highlighting**: A `#` inside a string is no longer shown as a comment, and an unclosed quote no longer colors the lines after it.
+
 ## [1.4.2] - 2026-11-05
 ### Fixed
 - **Reproducible builds**: Release APKs are now built with JDK 21, the same as F-Droid's build server, so F-Droid's build is byte-for-byte identical and it can ship the developer-signed APK.

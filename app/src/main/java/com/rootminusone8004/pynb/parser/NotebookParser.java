@@ -30,8 +30,16 @@ public class NotebookParser {
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
             char[] buffer = new char[8192];
             int read;
+            boolean started = false;
             while ((read = reader.read(buffer)) != -1) {
                 sb.append(buffer, 0, read);
+                // Other apps offer pynb for any unknown file: don't read a huge binary into memory.
+                for (int i = 0; i < read && !started; i++) {
+                    char c = buffer[i];
+                    if (Character.isWhitespace(c) || c == '\uFEFF') continue;
+                    if (c != '{') throw new JSONException("This file is not a Jupyter notebook");
+                    started = true;
+                }
             }
         }
         return parse(sb.toString());
@@ -102,7 +110,7 @@ public class NotebookParser {
         return notebook;
     }
 
-    private static NotebookCell parseCell(JSONObject cellObj) {
+    static NotebookCell parseCell(JSONObject cellObj) {
         NotebookCell cell = new NotebookCell();
         cell.setRawJson(cellObj);
         String cellType = cellObj.optString("cell_type", "code");

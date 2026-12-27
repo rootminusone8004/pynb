@@ -49,6 +49,8 @@ public class FolderBrowserActivity extends AppCompatActivity {
                 }
             });
 
+    private final NotebookCreator notebookCreator = new NotebookCreator(this, () -> viewModel.refresh());
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -69,7 +71,8 @@ public class FolderBrowserActivity extends AppCompatActivity {
         setupBackCallback();
         observeViewModel();
 
-        if (savedInstanceState == null) {
+        // The view model is empty on first start and after Android ended the app in the background.
+        if (!viewModel.hasFolder() && !viewModel.restoreFolder()) {
             String uriStr = getIntent().getStringExtra(EXTRA_TREE_URI);
             if (uriStr != null) {
                 viewModel.initRootFolder(Uri.parse(uriStr));
@@ -246,7 +249,10 @@ public class FolderBrowserActivity extends AppCompatActivity {
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         int id = item.getItemId();
-        if (id == R.id.action_refresh_folder) {
+        if (id == R.id.action_new_notebook) {
+            notebookCreator.launch(viewModel.getCurrentFolderUri());
+            return true;
+        } else if (id == R.id.action_refresh_folder) {
             viewModel.refresh();
             return true;
         } else if (id == R.id.action_switch_folder) {

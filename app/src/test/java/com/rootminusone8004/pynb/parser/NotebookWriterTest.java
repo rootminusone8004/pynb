@@ -145,6 +145,67 @@ public class NotebookWriterTest {
         assertEquals(1, NotebookWriter.cellJson(code).getInt("execution_count"));
     }
 
+    @Test
+    public void blankNotebookOpensAndRoundTrips() throws Exception {
+        String blank = NotebookWriter.blankNotebook();
+        Notebook nb = NotebookParser.parse(blank);
+        assertEquals(0, nb.getTotalCells());
+        assertEquals("Python 3", nb.getMetadata().getKernelDisplayName());
+        assertEquals(blank, NotebookWriter.write(nb));
+    }
+
+    @Test
+    public void insertedCellsAreWrittenInPlaceWithStableIds() throws Exception {
+        Notebook nb = NotebookParser.parse(JUPYTER_NOTEBOOK);
+        java.util.List<NotebookCell> before = nb.getCells();
+        nb.insertCell(1, NotebookWriter.newCell(nb, true, "a = 1\na"));
+        nb.insertCell(3, NotebookWriter.newCell(nb, false, ""));
+
+        assertEquals(2, before.size()); // lists already handed out are not changed
+        assertEquals(3, nb.getCells().get(3).getCellIndex());
+
+        String written = NotebookWriter.write(nb);
+        JSONArray cells = new JSONObject(written).getJSONArray("cells");
+        assertEquals(4, cells.length());
+
+        JSONObject code = cells.getJSONObject(1);
+        assertEquals("code", code.getString("cell_type"));
+        assertEquals("a = 1\n", code.getJSONArray("source").getString(0));
+        assertTrue(code.isNull("execution_count"));
+        assertEquals(0, code.getJSONArray("outputs").length());
+        assertTrue(code.getString("id").matches("[a-zA-Z0-9_-]{1,64}"));
+
+        assertEquals("abc", cells.getJSONObject(2).getString("id"));
+
+        JSONObject md = cells.getJSONObject(3);
+        assertEquals("markdown", md.getString("cell_type"));
+        assertFalse(md.has("outputs"));
+        assertFalse(md.has("execution_count"));
+
+        // ids do not change between saves
+        assertEquals(written, NotebookWriter.write(nb));
+    }
+
+    @Test
+    public void deletedCellIsNotWrittenAndCanBeRestored() throws Exception {
+        Notebook nb = NotebookParser.parse(JUPYTER_NOTEBOOK);
+        NotebookCell removed = nb.removeCell(0);
+        assertEquals(0, nb.getCells().get(0).getCellIndex());
+
+        JSONArray cells = new JSONObject(NotebookWriter.write(nb)).getJSONArray("cells");
+        assertEquals(1, cells.length());
+        assertEquals("abc", cells.getJSONObject(0).getString("id"));
+
+        nb.insertCell(0, removed);
+        assertEquals(JUPYTER_NOTEBOOK, NotebookWriter.write(nb));
+    }
+
+    @Test
+    public void newCellsHaveNoIdBeforeNbformat45() throws Exception {
+        Notebook nb = NotebookParser.parse(JUPYTER_NOTEBOOK.replace("\"nbformat_minor\": 5", "\"nbformat_minor\": 4"));
+        assertFalse(NotebookWriter.newCell(nb, true, "").getRawJson().has("id"));
+    }
+
     @Test(expected = org.json.JSONException.class)
     public void nbformat3IsRejected() throws Exception {
         Notebook nb = NotebookParser.parse("{\"nbformat\":3,\"worksheets\":[{\"cells\":[]}]}");

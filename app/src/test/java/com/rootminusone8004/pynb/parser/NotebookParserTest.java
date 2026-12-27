@@ -13,6 +13,29 @@ import static org.junit.Assert.*;
 
 public class NotebookParserTest {
 
+    private static java.io.InputStream stream(String text) {
+        return new java.io.ByteArrayInputStream(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void streamWithByteOrderMarkAndWhitespaceIsRead() throws Exception {
+        assertEquals(0, NotebookParser.parse(stream("\uFEFF\n {\"nbformat\":4,\"cells\":[]}")).getTotalCells());
+    }
+
+    @Test
+    public void otherFilesAreRejectedWithoutReadingThemWhole() {
+        java.io.InputStream endless = new java.io.InputStream() {
+            private long count;
+
+            @Override
+            public int read() {
+                if (++count > 10_000_000) throw new AssertionError("read too much");
+                return 'P';
+            }
+        };
+        org.junit.Assert.assertThrows(org.json.JSONException.class, () -> NotebookParser.parse(endless));
+    }
+
     private static final String SAMPLE_JSON = "{\n" +
             "  \"metadata\": {\n" +
             "    \"kernelspec\": {\n" +
